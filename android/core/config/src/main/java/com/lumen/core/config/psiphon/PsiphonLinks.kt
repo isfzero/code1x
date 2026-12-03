@@ -11,7 +11,7 @@ object PsiphonLinks {
     const val AUTO = "auto"
 
     /** Published by the uc-plus-psiphon workflow on the psiphon branch (tools/collect_psiphon.py). */
-    const val SUBSCRIPTION_URL = "https://raw.githubusercontent.com/UCIRAN-X/X/psiphon/psiphon.txt"
+    val SUBSCRIPTION_URL: String = com.lumen.core.config.SourceRepo.RAW_BASE + "psiphon/psiphon.txt"
 
     /** Egress region of a node link: "" for auto, an upper-case code, or null when the link is invalid. */
     fun regionOf(link: String): String? {

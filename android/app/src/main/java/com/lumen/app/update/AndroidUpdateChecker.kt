@@ -33,8 +33,8 @@ internal object AndroidUpdateChecker {
     /** Off: the app never contacts the release API, neither automatically nor on request. */
     const val ENABLED = false
     const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
-    const val RELEASES_API =
-        "https://api.github.com/repos/UCIRAN-X/X/releases?per_page=100"
+    val RELEASES_API: String =
+        com.lumen.core.config.SourceRepo.API_BASE + "releases?per_page=100"
 
     fun isAutoCheckDue(nowMs: Long, lastCheckMs: Long): Boolean =
         lastCheckMs <= 0L || nowMs - lastCheckMs >= AUTO_CHECK_INTERVAL_MS

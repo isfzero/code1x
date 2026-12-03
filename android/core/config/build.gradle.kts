@@ -10,6 +10,13 @@ android {
     defaultConfig {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The repository that built this APK (GitHub Actions sets GITHUB_REPOSITORY). The built-in
+        // Tor, Psiphon and update links point here, so every fork uses its own branches and releases.
+        buildConfigField("String", "SOURCE_REPO", "\"${System.getenv("GITHUB_REPOSITORY") ?: "UCIRAN-X/X"}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

@@ -14,16 +14,16 @@ object TorBridges {
     const val SOCKS_PORT = 19060
 
     /** Built-in subscription that lists every bridge, one `tor://` link per line. */
-    const val SUBSCRIPTION_URL = "https://raw.githubusercontent.com/UCIRAN-X/X/bridges/tor.txt"
+    /** Folder of the bridges branch of this repository that the workflow publishes. */
+    private val BRANCH_URL: String = com.lumen.core.config.SourceRepo.RAW_BASE + "bridges/"
 
-    /** Folder of the bridges branch that the workflow publishes. */
-    private const val BRANCH_URL = "https://raw.githubusercontent.com/UCIRAN-X/X/bridges/"
+    val SUBSCRIPTION_URL: String = BRANCH_URL + "tor.txt"
 
     /** `FINGERPRINT CC` per bridge: the country each bridge's address is in, from the GeoIP ranges. */
-    const val COUNTRIES_URL = BRANCH_URL + "tor-countries.txt"
+    val COUNTRIES_URL: String = BRANCH_URL + "tor-countries.txt"
 
     /** Per-country GeoIP files, `<cc>.geoip` and `<cc>.geoip6`, given to Tor as its exit database. */
-    const val GEO_URL = BRANCH_URL + "geo/"
+    val GEO_URL: String = BRANCH_URL + "geo/"
 
     /** The 40-hex identity fingerprint of a bridge line, in upper case, or null when it has none. */
     fun fingerprint(line: String): String? =
