@@ -13,7 +13,7 @@ plugins {
 // password out of this file; the keystore itself is git-ignored.
 val releaseKeystoreDir = rootProject.file("keystore")
 val releaseKeystoreFile = releaseKeystoreDir.resolve("uc-plus-release.jks")
-val releaseKeyAlias = "ucplus"
+val releaseKeyAlias = "ucprovpn"
 val releaseStorePassword: String = System.getenv("UC_PLUS_KEYSTORE_PASSWORD") ?: "ucplus-release-store"
 val releaseKeyPassword: String = System.getenv("UC_PLUS_KEY_PASSWORD") ?: releaseStorePassword
 
