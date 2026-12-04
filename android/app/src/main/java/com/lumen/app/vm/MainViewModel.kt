@@ -1412,6 +1412,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val mixNetWatcher = com.lumen.app.mixnet.MixNetLinkWatcher(app)
     val mixNetLinks: StateFlow<com.lumen.app.mixnet.MixNetLinkState> = mixNetWatcher.state
 
+    init {
+        // The watcher holds mobile and Wi-Fi requests, so it runs only while the mode is on.
+        if (_mixNetEnabled.value) mixNetWatcher.start()
+    }
+
     /** The "no VPN" entry above the server list. Present only while the mode is on. */
     val mixNetNode: StateFlow<NodeUiModel?> = combine(_mixNetEnabled, _selectedNodeId) { enabled, selectedId ->
         if (!enabled) null else NodeUiModel(
@@ -1430,6 +1435,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val enabled = !_mixNetEnabled.value
         prefs.edit().putBoolean(com.lumen.core.config.mixnet.MixNetDetour.PREF_KEY, enabled).apply()
         _mixNetEnabled.value = enabled
+        if (enabled) mixNetWatcher.start() else mixNetWatcher.stop()
         if (!enabled && _selectedNodeId.value == MIXNET_NODE_ID) {
             _selectedNodeId.value = null
             prefs.edit().remove("selected_node_id").apply()

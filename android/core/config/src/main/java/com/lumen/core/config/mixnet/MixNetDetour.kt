@@ -26,8 +26,14 @@ object MixNetDetour {
     /** Outbounds that dial nothing, so a detour would be meaningless or invalid. */
     private val NON_DIAL_TYPES = setOf("direct", "block", "dns", "selector", "urltest")
 
-    /** Config of the no-VPN mode. The core is never started for it, so only the marker matters. */
-    fun directConfig(): String = JSONObject().put(DIRECT_MARKER, true).toString()
+    /**
+     * Config of the no-VPN mode. The core is never started for it, but the service still checks
+     * that a start carries an outbound list, so an empty one is included.
+     */
+    fun directConfig(): String = JSONObject()
+        .put(DIRECT_MARKER, true)
+        .put("outbounds", org.json.JSONArray())
+        .toString()
 
     fun isDirect(configJson: String): Boolean =
         runCatching { JSONObject(configJson).optBoolean(DIRECT_MARKER, false) }.getOrDefault(false)
