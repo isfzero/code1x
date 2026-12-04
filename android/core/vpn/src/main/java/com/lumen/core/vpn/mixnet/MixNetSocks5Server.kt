@@ -16,6 +16,11 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicReference
+
+/** How long one TCP connect may take on one network before it counts as failed. */
+private const val CONNECT_TIMEOUT_MS = 3000
 
 /**
  * SOCKS5 server (RFC 1928, no authentication) that sends every connection and every UDP flow
@@ -146,32 +151,54 @@ class MixNetSocks5Server(
         }
     }
 
-    /** CONNECT: opens the target on a network, falling back to the other one when that fails. */
+    /**
+     * CONNECT: dials the target on every usable network at once and keeps the first socket that
+     * connects. A slow or blocked network therefore costs nothing when the other one works.
+     */
     private fun connectTcp(
         client: Socket,
         out: OutputStream,
         target: Target,
         port: Int
     ): Pair<Socket?, MixNetLink?> {
-        val tried = HashSet<MixNetKind>()
-        while (true) {
-            val link = networks.pick(tried) ?: break
-            tried.add(link.kind)
-            networks.onOpen(link.kind)
-            val socket = connectOn(link, target, port)
-            if (socket != null) {
-                openTcp.add(socket)
-                reply(out, 0)
-                client.soTimeout = 0
-                relay(client, socket)
-                return socket to link
-            }
-            networks.onClose(link.kind)
+        val (socket, link) = raceConnect(target, port) ?: run {
+            val names = networks.available().joinToString { it.kind.name }.ifEmpty { "no usable network" }
+            VpnLogBus.info("MIXNET", "CONNECT ${target.host}:$port failed ($names)")
+            reply(out, 4) // host unreachable
+            return null to null
         }
-        val triedText = if (tried.isEmpty()) "no usable network" else tried.joinToString { it.name }
-        VpnLogBus.info("MIXNET", "CONNECT ${target.host}:$port failed ($triedText)")
-        reply(out, 4) // host unreachable
-        return null to null
+        networks.onOpen(link.kind)
+        openTcp.add(socket)
+        reply(out, 0)
+        client.soTimeout = 0
+        relay(client, socket)
+        return socket to link
+    }
+
+    /** Races the connect over all usable networks. Returns the winner, or null when every one failed. */
+    private fun raceConnect(target: Target, port: Int): Pair<Socket, MixNetLink>? {
+        val links = networks.available()
+        if (links.isEmpty()) return null
+        val winner = AtomicReference<Pair<Socket, MixNetLink>?>(null)
+        val signals = LinkedBlockingQueue<Boolean>()
+        for (link in links) {
+            pool.execute {
+                val socket = connectOn(link, target, port)
+                if (socket != null && winner.compareAndSet(null, socket to link)) {
+                    signals.put(true)
+                } else {
+                    // A late success after a winner exists is closed here, so nothing leaks.
+                    socket?.let { runCatching { it.close() } }
+                    signals.put(false)
+                }
+            }
+        }
+        var failures = 0
+        while (true) {
+            if (signals.take()) return winner.get()
+            failures++
+            if (failures == links.size) return null
+        }
     }
 
     private fun connectOn(link: MixNetLink, target: Target, port: Int): Socket? {
@@ -186,7 +213,7 @@ class MixNetSocks5Server(
             try {
                 link.network.bindSocket(socket)
                 socket.tcpNoDelay = true
-                socket.connect(InetSocketAddress(address, port), 10000)
+                socket.connect(InetSocketAddress(address, port), CONNECT_TIMEOUT_MS)
                 return socket
             } catch (error: Exception) {
                 VpnLogBus.info(
@@ -351,6 +378,13 @@ internal class MixNetUdpAssociation(
         val port = ((data[position].toInt() and 0xFF) shl 8) or (data[position + 1].toInt() and 0xFF)
         position += 2
         val header = data.copyOfRange(0, position)
+        if (port == MixNetDns.PORT) {
+            // DNS never goes to the operator's resolver: it is answered over HTTPS through MixNet.
+            MixNetDns.answer(networks, data.copyOfRange(position, length)) { reply ->
+                sendReply(header, reply)
+            }
+            return
+        }
         val flow = flowFor(target, literal, port, header) ?: return
         flow.lastUsed = System.currentTimeMillis()
         runCatching {
@@ -398,6 +432,18 @@ internal class MixNetUdpAssociation(
                 return flow
             }
             return null
+        }
+    }
+
+    /** Sends a payload to the client with the SOCKS UDP header of the request it answers. */
+    private fun sendReply(header: ByteArray, payload: ByteArray) {
+        val port = clientPort
+        if (port == 0 || closed) return
+        val reply = ByteArray(header.size + payload.size)
+        System.arraycopy(header, 0, reply, 0, header.size)
+        System.arraycopy(payload, 0, reply, header.size, payload.size)
+        runCatching {
+            relay.send(DatagramPacket(reply, reply.size, InetSocketAddress(clientAddress, port)))
         }
     }
 

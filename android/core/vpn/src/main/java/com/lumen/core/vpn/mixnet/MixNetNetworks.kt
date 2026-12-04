@@ -77,6 +77,12 @@ class MixNetNetworks(context: Context) {
 
     fun isUp(kind: MixNetKind): Boolean = (if (kind == MixNetKind.WIFI) wifi else cell) != null
 
+    /** Every network that is up right now, Wi-Fi first. */
+    fun available(): List<MixNetLink> = listOfNotNull(
+        wifi?.let { MixNetLink(MixNetKind.WIFI, it) },
+        cell?.let { MixNetLink(MixNetKind.CELL, it) }
+    )
+
     /** Picks the network for a new flow, skipping the kinds in [exclude] (ones that already failed). */
     fun pick(exclude: Set<MixNetKind> = emptySet()): MixNetLink? {
         val wifiLink = wifi?.takeIf { MixNetKind.WIFI !in exclude }?.let { MixNetLink(MixNetKind.WIFI, it) }
