@@ -188,7 +188,11 @@ class MixNetSocks5Server(
                 socket.tcpNoDelay = true
                 socket.connect(InetSocketAddress(address, port), 10000)
                 return socket
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                VpnLogBus.info(
+                    "MIXNET",
+                    "${link.kind.name} to $address:$port: ${error.javaClass.simpleName}: ${error.message}"
+                )
                 runCatching { socket.close() }
             }
         }
