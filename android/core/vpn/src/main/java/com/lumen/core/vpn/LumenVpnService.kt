@@ -40,6 +40,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import com.lumen.core.vpn.openconnect.OpenConnectSettings
 import com.lumen.core.vpn.openconnect.OpenConnectTunnel
 import org.amnezia.awg.hevtunnel.TProxyService
+import com.lumen.core.config.mixnet.MixNetDetour
+import com.lumen.core.vpn.mixnet.MixNetRuntime
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -318,7 +320,7 @@ class LumenVpnService : VpnService() {
      */
     private suspend fun bringUpOpenConnectLocked(settings: OpenConnectSettings, params: StartParams) {
         startForegroundCompat(NotificationHelper.buildConnectingNotification(this))
-        val tunnel = OpenConnectTunnel(settings) { fd -> protect(fd) }
+        val tunnel = OpenConnectTunnel(settings) { fd -> protectFd(fd) }
         openConnectTunnel = tunnel
         VpnLogBus.info("OpenConnect", "Connecting to ${settings.server}:${settings.port}")
         openConnectSigningIn = true
@@ -397,6 +399,13 @@ class LumenVpnService : VpnService() {
         // briefly leaking it outside the VPN.
         val blockingInterface = vpnInterface.takeIf { restartingForNetwork }
         stopRuntimeLocked(closeInterface = blockingInterface == null)
+        // Combined SIM + Wi-Fi: the MixNet server must listen before any core dials its detour,
+        // and the native sockets of OpenConnect/SSTP/obfs are bound through it as well.
+        if (MixNetDetour.isDirect(params.configJson) || MixNetDetour.hasDetour(params.configJson) ||
+            mixNetPreferenceOn()
+        ) {
+            MixNetRuntime.start(this)
+        }
         OpenConnectSettings.fromConfig(params.configJson)?.let { settings ->
             bringUpOpenConnectLocked(settings, params)
             return
@@ -471,8 +480,11 @@ class LumenVpnService : VpnService() {
         // Establish our blocking TUN, including the own-package exclusion, before
         // any core opens upstream sockets. Otherwise an existing VPN can carry
         // the first OpenVPN handshake and then disappear when we replace it.
-        VpnLogBus.info("CORE", "Starting proxy core")
-        val localSocksPort = startCoreOnFreeLocalPort(runtimeParams)
+        // No-VPN combined mode: the TUN feeds the MixNet server directly, so no core is started.
+        val mixDirect = MixNetDetour.isDirect(params.configJson)
+        if (mixDirect) VpnLogBus.info("CORE", "Combined SIM + Wi-Fi mode without VPN")
+        else VpnLogBus.info("CORE", "Starting proxy core")
+        val localSocksPort = if (mixDirect) MixNetDetour.PORT else startCoreOnFreeLocalPort(runtimeParams)
         val socksCredentials = socksCredentialsOf(runtimeParams.configJson)
         activeSocksCredentials = socksCredentials
         val openVpnTag = openVpnStartupTag(runtimeParams.configJson)
@@ -531,7 +543,7 @@ ${hevAuthLines}misc:
                 "hev-socks5-tunnel did not expose a valid runtime status"
             }
         }
-        check(engineManager.singboxEngine.isRunning) {
+        if (!mixDirect) check(engineManager.singboxEngine.isRunning) {
             "Proxy core stopped before the connection became ready"
         }
         // OpenVPN readiness above comes from the authenticated native data channel.
@@ -571,6 +583,18 @@ ${hevAuthLines}misc:
         )
         Log.i(TAG, "VPN started with ${engineType.name}")
     }
+
+    private fun mixNetPreferenceOn(): Boolean = runCatching {
+        getSharedPreferences(VpnStartIntentFactory.PREFS_NAME, MODE_PRIVATE)
+            .getBoolean(MixNetDetour.PREF_KEY, false)
+    }.getOrDefault(false)
+
+    /** Keeps a native core's socket out of the VPN: bound to a MixNet network when it runs, else protected. */
+    private fun protectFd(fd: Int): Boolean =
+        (MixNetRuntime.isRunning && MixNetRuntime.bindFd(fd)) || protect(fd)
+
+    private fun protectSocket(socket: java.net.Socket): Boolean =
+        (MixNetRuntime.isRunning && MixNetRuntime.bindSocket(socket)) || protect(socket)
 
     private fun currentNetworkDnsServers(preferredNetwork: Network? = null): List<String> {
         val manager = getSystemService(ConnectivityManager::class.java)
@@ -624,7 +648,7 @@ ${hevAuthLines}misc:
             sstpSidecar?.stop()
             val sidecar = SstpSidecar(
                 File(applicationInfo.nativeLibraryDir, "libsstpbridge.so"),
-                protect = { socket -> protect(socket) }
+                protect = { socket -> protectSocket(socket) }
             )
             sstpSidecar = sidecar
             sidecar.start(
@@ -1396,7 +1420,7 @@ ${hevAuthLines}misc:
             type = params.obfsType,
             bridgeHost = params.obfsHost,
             bridgePort = params.obfsPort,
-            protect = { socket -> protect(socket) }
+            protect = { socket -> protectSocket(socket) }
         )
         try {
             relay.start()
@@ -1444,6 +1468,7 @@ ${hevAuthLines}misc:
         runningProfilePolicy = null
         _activeProxySession.value = null
         stopObfsRelay()
+        MixNetRuntime.stop()
         trafficStatsJob?.cancel()
         trafficStatsJob = null
         stateJob?.cancel()

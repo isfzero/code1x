@@ -1406,6 +1406,72 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Nodes ----------
     private val _selectedNodeId = MutableStateFlow(prefs.getString("selected_node_id", null))
 
+    // ---------- Combined SIM + Wi-Fi mode ----------
+    private val _mixNetEnabled = MutableStateFlow(prefs.getBoolean(com.lumen.core.config.mixnet.MixNetDetour.PREF_KEY, false))
+    val mixNetEnabled: StateFlow<Boolean> = _mixNetEnabled.asStateFlow()
+    private val mixNetWatcher = com.lumen.app.mixnet.MixNetLinkWatcher(app)
+    val mixNetLinks: StateFlow<com.lumen.app.mixnet.MixNetLinkState> = mixNetWatcher.state
+
+    /** The "no VPN" entry above the server list. Present only while the mode is on. */
+    val mixNetNode: StateFlow<NodeUiModel?> = combine(_mixNetEnabled, _selectedNodeId) { enabled, selectedId ->
+        if (!enabled) null else NodeUiModel(
+            id = MIXNET_NODE_ID,
+            name = "SIM + Wi-Fi",
+            protocol = "mixnet",
+            server = "",
+            port = 0,
+            isSelected = selectedId == MIXNET_NODE_ID,
+            displayProtocol = "SIM + WIFI"
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Turns the mode on or off. Applies to the next connection; a running session keeps its config. */
+    fun toggleMixNet() {
+        val enabled = !_mixNetEnabled.value
+        prefs.edit().putBoolean(com.lumen.core.config.mixnet.MixNetDetour.PREF_KEY, enabled).apply()
+        _mixNetEnabled.value = enabled
+        if (!enabled && _selectedNodeId.value == MIXNET_NODE_ID) {
+            _selectedNodeId.value = null
+            prefs.edit().remove("selected_node_id").apply()
+        }
+        scheduleStoredVpnConfigRefresh()
+        log(if (enabled) "SIM + Wi-Fi mode on; it applies to the next connection" else "SIM + Wi-Fi mode off")
+    }
+
+    /** Applies the MixNet detour to a sing-box config when the mode is on; other configs pass through. */
+    private fun applyMixNet(configJson: String): String =
+        if (_mixNetEnabled.value) com.lumen.core.config.mixnet.MixNetDetour.apply(configJson) else configJson
+
+    /** Start parameters of the "no VPN" entry: the TUN feeds the MixNet server directly. */
+    private suspend fun buildMixNetDirectIntent(context: Context, reportErrors: Boolean): Intent? {
+        val s = _settings.value
+        val params = VpnStartParams(
+            configJson = com.lumen.core.config.mixnet.MixNetDetour.directConfig(),
+            engineType = "SINGBOX",
+            splitMode = _splitMode.value.name,
+            splitPackages = _splitPackages.value,
+            mtu = s.mtu,
+            localSocksPort = com.lumen.core.config.mixnet.MixNetDetour.PORT,
+            proxyOnly = false,
+            dnsMode = s.dnsMode,
+            reconnectOnNetworkChange = s.reconnectOnNetworkChange
+        )
+        currentCoroutineContext().ensureActive()
+        val stored = storedVpnConfigWriteMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            runCatching { VpnStartIntentFactory.persistStartParams(context, params) }
+        }
+        if (stored.isFailure) {
+            if (reportErrors) reportConnectError("Could not store the generated config: ${stored.exceptionOrNull()?.message}")
+            return null
+        }
+        if (reportErrors) {
+            VpnLogBus.clearLastError()
+            log("Starting SIM + Wi-Fi without VPN")
+        }
+        return VpnStartIntentFactory.buildStartIntent(context, params)
+    }
+
     private val nodeEntities: StateFlow<List<NodeEntity>> = nodeDao.getNodes()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -3989,6 +4055,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             storedVpnConfigRefreshJob?.cancel()
             _connectError.value = null
         }
+        if (_mixNetEnabled.value && _selectedNodeId.value == MIXNET_NODE_ID) {
+            return@withContext buildMixNetDirectIntent(context, reportErrors)
+        }
         if (nodes.value.isEmpty() || activeNode.value == null) {
             if (reportErrors) reportConnectError("No active servers available to connect")
             return@withContext null
@@ -4189,13 +4258,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // One shared builder for the app, the widget and the tile: the two latter
         // read these prefs back, so every start parameter must be mirrored here.
         val params = VpnStartParams(
-            configJson = if (selected.link.startsWith(ProtectedProfileCodec.PREFIX)) JSONObject(configJson)
+            configJson = applyMixNet(if (selected.link.startsWith(ProtectedProfileCodec.PREFIX)) JSONObject(configJson)
                 .put("_lumen_protected", true).apply {
                     parsedSelected.profilePolicy?.takeIf { it.restricted }?.let { policy ->
                         put(com.lumen.core.vpn.ProfilePolicyEnforcer.CONFIG_KEY, policy.toJson()
                             .put("storeHash", selected.link.removePrefix(ProtectedProfileCodec.PREFIX + "store/").substringBefore('/')))
                     }
-                }.toString() else withOpenConnect(selected.link, withPsiphonSidecar(parsedSelected, withTorSidecar(parsedSelected, withSstpSidecar(parsedSelected, configJson)))),
+                }.toString() else withOpenConnect(selected.link, withPsiphonSidecar(parsedSelected, withTorSidecar(parsedSelected, withSstpSidecar(parsedSelected, configJson))))),
             engineType = "SINGBOX",
             splitMode = _splitMode.value.name,
             splitPackages = _splitPackages.value,
@@ -4921,6 +4990,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val PREFS_NAME = "lumen_prefs"
+        const val MIXNET_NODE_ID = "mixnet:sim-wifi"
         private const val K_DISABLED_PROTOCOLS = "disabled_protocols"
         private const val K_TOR_COUNTRIES = "tor_bridge_countries"
 

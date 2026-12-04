@@ -1646,7 +1646,15 @@ fun LumenApp(
                     LaunchedEffect(Unit) { viewModel.logStartup("server screen composed") }
                     val psiphonScanOpen by viewModel.psiphonScanOpen.collectAsStateWithLifecycle()
                     if (psiphonScanOpen) PsiphonScanDialog(onDismiss = { viewModel.setPsiphonScanOpen(false) })
+                    val mixNetOn by viewModel.mixNetEnabled.collectAsStateWithLifecycle()
+                    val mixNetNodeState by viewModel.mixNetNode.collectAsStateWithLifecycle()
+                    val mixNetLinkState by viewModel.mixNetLinks.collectAsStateWithLifecycle()
                     ServerListScreen(
+                        mixNetEnabled = mixNetOn,
+                        mixNetNode = mixNetNodeState,
+                        mixNetWifi = mixNetLinkState.wifi,
+                        mixNetSim = mixNetLinkState.sim,
+                        onToggleMixNet = viewModel::toggleMixNet,
                         onExportLumen = { node -> if (!node.isProtected) lumenExportNode = node },
                         onOpenPsiphonScan = { viewModel.setPsiphonScanOpen(true) },
                         torControls = { protocol ->

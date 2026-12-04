@@ -175,6 +175,11 @@ fun ServerListScreen(
     onImportFile: () -> Unit = {},
     onImportQr: () -> Unit = {},
     onAddSubscription: (name: String, url: String) -> Unit = { _, _ -> },
+    mixNetEnabled: Boolean = false,
+    mixNetNode: NodeUiModel? = null,
+    mixNetWifi: Boolean = false,
+    mixNetSim: Boolean = false,
+    onToggleMixNet: () -> Unit = {},
     onPingGroup: (String?) -> Unit = {},
     onCreateGroup: (String) -> Unit = {},
     onRenameGroup: (String, String) -> Unit = { _, _ -> },
@@ -328,6 +333,13 @@ fun ServerListScreen(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    MixNetToggle(
+                        enabled = mixNetEnabled,
+                        wifi = mixNetWifi,
+                        sim = mixNetSim,
+                        onClick = onToggleMixNet
                     )
                 }
             }
@@ -565,6 +577,15 @@ fun ServerListScreen(
             }
 
 
+                }
+                // Combined SIM + Wi-Fi entry: always the first server row while the mode is on.
+                if (mixNetNode != null) item(key = "mixnet_direct", contentType = "mixnet") {
+                    MixNetDirectRow(
+                        wifi = mixNetWifi,
+                        sim = mixNetSim,
+                        selected = mixNetNode.isSelected,
+                        onClick = { onSelectNode(mixNetNode) }
+                    )
                 }
                 if (preparing && filteredNodes.isEmpty()) item(key = "preparing_servers", contentType = "progress") {
                     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())

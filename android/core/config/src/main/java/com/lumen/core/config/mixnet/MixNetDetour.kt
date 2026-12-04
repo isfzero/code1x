@@ -1,0 +1,75 @@
+package com.lumen.core.config.mixnet
+
+import org.json.JSONObject
+
+/**
+ * Wires the combined SIM + Wi-Fi mode ("MixNet") into a sing-box config.
+ *
+ * The app runs a local SOCKS5 server on [PORT] that spreads connections over the Wi-Fi and
+ * the mobile network. When the mode is on, every dialing outbound of the config gets a
+ * `detour` to a SOCKS outbound that points at that server, so each connection the core
+ * opens to its VPN server goes through it. Outbounds that already have a detour keep it.
+ */
+object MixNetDetour {
+    /** Tag of the SOCKS outbound that leads into the MixNet server. */
+    const val TAG = "mixnet"
+
+    /** Loopback port of the MixNet SOCKS5 server. Shared by the config and the service. */
+    const val PORT = 10891
+
+    /** Preference that turns the mode on. Read by the app and by the VPN service. */
+    const val PREF_KEY = "mixnet_enabled"
+
+    /** Marker of the no-VPN mode: the TUN feeds the MixNet server directly, with no core. */
+    const val DIRECT_MARKER = "_lumen_mixnet_direct"
+
+    /** Outbounds that dial nothing, so a detour would be meaningless or invalid. */
+    private val NON_DIAL_TYPES = setOf("direct", "block", "dns", "selector", "urltest")
+
+    /** Config of the no-VPN mode. The core is never started for it, so only the marker matters. */
+    fun directConfig(): String = JSONObject().put(DIRECT_MARKER, true).toString()
+
+    fun isDirect(configJson: String): Boolean =
+        runCatching { JSONObject(configJson).optBoolean(DIRECT_MARKER, false) }.getOrDefault(false)
+
+    /** True when the config already routes through the MixNet outbound. */
+    fun hasDetour(configJson: String): Boolean = runCatching {
+        val outbounds = JSONObject(configJson).optJSONArray("outbounds") ?: return@runCatching false
+        (0 until outbounds.length()).any { outbounds.optJSONObject(it)?.optString("tag") == TAG }
+    }.getOrDefault(false)
+
+    /**
+     * Returns [configJson] with the MixNet detour added. Configs without an outbound list
+     * (OpenConnect, SSTP-only and other non-sing-box shapes) come back unchanged.
+     */
+    fun apply(configJson: String): String {
+        val root = try { JSONObject(configJson) } catch (_: Exception) { return configJson }
+        val outbounds = root.optJSONArray("outbounds") ?: return configJson
+        if (hasDetour(configJson)) return configJson
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.optJSONObject(i) ?: continue
+            if (!isDialing(outbound)) continue
+            if (!outbound.has("detour")) outbound.put("detour", TAG)
+        }
+        root.optJSONArray("endpoints")?.let { endpoints ->
+            for (i in 0 until endpoints.length()) {
+                val endpoint = endpoints.optJSONObject(i) ?: continue
+                if (!endpoint.has("detour")) endpoint.put("detour", TAG)
+            }
+        }
+        outbounds.put(
+            JSONObject()
+                .put("type", "socks")
+                .put("tag", TAG)
+                .put("server", "127.0.0.1")
+                .put("server_port", PORT)
+                .put("version", "5")
+        )
+        return root.toString()
+    }
+
+    private fun isDialing(outbound: JSONObject): Boolean {
+        val type = outbound.optString("type")
+        return type.isNotEmpty() && type !in NON_DIAL_TYPES
+    }
+}
