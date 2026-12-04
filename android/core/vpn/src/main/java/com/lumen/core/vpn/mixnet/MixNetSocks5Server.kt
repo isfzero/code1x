@@ -1,5 +1,6 @@
 package com.lumen.core.vpn.mixnet
 
+import com.lumen.core.vpn.VpnLogBus
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -167,6 +168,8 @@ class MixNetSocks5Server(
             }
             networks.onClose(link.kind)
         }
+        val triedText = if (tried.isEmpty()) "no usable network" else tried.joinToString { it.name }
+        VpnLogBus.info("MIXNET", "CONNECT ${target.host}:$port failed ($triedText)")
         reply(out, 4) // host unreachable
         return null to null
     }

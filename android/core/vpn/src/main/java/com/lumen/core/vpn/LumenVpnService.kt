@@ -452,7 +452,12 @@ class LumenVpnService : VpnService() {
             // sockets with Network.bindSocket(). Android specifies null (the Builder
             // default) for this case. Pinning one Network here prevents a replacement
             // Wi-Fi/mobile network from becoming the usable default until the VPN stops.
-            val vpnDnsServers = if (dnsMode.lowercase() in setOf("android", "system")) {
+            // No-VPN combined mode has no core, so INTERNAL_DNS_ADDRESS would be answered by
+            // nothing: names never resolved and no app could open anything. There the TUN
+            // uses the physical resolvers, which reach the internet through the MixNet UDP relay.
+            val vpnDnsServers = if (dnsMode.lowercase() in setOf("android", "system") ||
+                MixNetDetour.isDirect(params.configJson)
+            ) {
                 physicalDnsServers
             } else {
                 listOf(INTERNAL_DNS_ADDRESS)

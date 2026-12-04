@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import com.lumen.core.vpn.VpnLogBus
 import java.util.concurrent.atomic.AtomicInteger
 
 enum class MixNetKind { WIFI, CELL }
@@ -62,6 +63,7 @@ class MixNetNetworks(context: Context) {
 
     private fun set(kind: MixNetKind, network: Network) {
         if (kind == MixNetKind.WIFI) wifi = network else cell = network
+        VpnLogBus.info("MIXNET", "${kind.name} network available (${network})")
     }
 
     private fun clear(kind: MixNetKind, network: Network) {
@@ -70,6 +72,7 @@ class MixNetNetworks(context: Context) {
         } else {
             if (cell == network) cell = null
         }
+        VpnLogBus.info("MIXNET", "${kind.name} network lost (${network})")
     }
 
     fun isUp(kind: MixNetKind): Boolean = (if (kind == MixNetKind.WIFI) wifi else cell) != null
