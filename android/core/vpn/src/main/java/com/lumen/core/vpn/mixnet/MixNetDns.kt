@@ -46,7 +46,8 @@ internal object MixNetDns {
     private val BLOCK_PAGE_IPS = setOf("10.10.34.34", "10.10.34.35", "10.10.34.36")
 
     private val workers = Executors.newCachedThreadPool { task ->
-        Thread(task, "mixnet-dns").apply { isDaemon = true }
+        // A worker never lets an exception escape: an uncaught one would close the whole app.
+        Thread({ runCatching { task.run() } }, "mixnet-dns").apply { isDaemon = true }
     }
 
     /**

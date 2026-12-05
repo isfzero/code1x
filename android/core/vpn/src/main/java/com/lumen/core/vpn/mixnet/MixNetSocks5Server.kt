@@ -34,12 +34,11 @@ private const val CONNECT_TIMEOUT_MS = 3000
 class MixNetSocks5Server(
     private val networks: MixNetNetworks,
     private val host: String,
-    private val port: Int,
-    /** When set, TCP connections use only this network (a server pinned to one link). */
-    private val only: MixNetKind? = null,
+    private val port: Int
 ) {
     private val pool = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable).apply { isDaemon = true }
+        // A worker never lets an exception escape: an uncaught one would close the whole app.
+        Thread({ runCatching { runnable.run() } }).apply { isDaemon = true }
     }
     private val openTcp = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile private var running = false
@@ -179,7 +178,7 @@ class MixNetSocks5Server(
 
     /** Races the connect over all usable networks. Returns the winner, or null when every one failed. */
     private fun raceConnect(target: Target, port: Int): Pair<Socket, MixNetLink>? {
-        val links = networks.available().filter { only == null || it.kind == only }
+        val links = networks.available()
         if (links.isEmpty()) return null
         val winner = AtomicReference<Pair<Socket, MixNetLink>?>(null)
         val signals = LinkedBlockingQueue<Boolean>()
@@ -255,7 +254,7 @@ class MixNetSocks5Server(
                 output.write(buffer, 0, count)
                 output.flush()
             }
-        } catch (_: IOException) {
+        } catch (_: Exception) {
         }
     }
 
@@ -343,7 +342,7 @@ internal class MixNetUdpAssociation(
                 if (from.port != clientPort) continue
                 forward(buffer, packet.length)
             }
-        } catch (_: IOException) {
+        } catch (_: Exception) {
         } finally {
             close()
         }
@@ -476,7 +475,7 @@ internal class MixNetUdpAssociation(
                     }
                     flow.lastUsed = System.currentTimeMillis()
                 }
-            } catch (_: IOException) {
+            } catch (_: Exception) {
             } finally {
                 flow.alive = false
                 flows.remove(key, flow)

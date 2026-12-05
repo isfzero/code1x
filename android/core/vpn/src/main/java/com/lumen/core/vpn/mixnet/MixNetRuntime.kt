@@ -14,19 +14,8 @@ import java.net.Socket
 object MixNetRuntime {
     @Volatile private var networks: MixNetNetworks? = null
     @Volatile private var server: MixNetSocks5Server? = null
-    private val pinned = mutableListOf<MixNetSocks5Server>()
-
-    /** Local ports of the Wi-Fi-only and the mobile-only servers, for Tor instances pinned to one link. */
-    const val PINNED_WIFI_PORT = 10892
-    const val PINNED_CELL_PORT = 10893
-
     val isRunning: Boolean get() = server != null
 
-    /** The pinned port for [kind]. Tor slot 0 uses Wi-Fi, slot 1 the mobile network. */
-    fun pinnedPortFor(slot: Int): Int = if (slot == 0) PINNED_WIFI_PORT else PINNED_CELL_PORT
-
-    /** True when both Wi-Fi and the mobile network are up, so two pinned instances make sense. */
-    fun bothLinksUp(): Boolean = networks?.let { it.isUp(MixNetKind.WIFI) && it.isUp(MixNetKind.CELL) } ?: false
 
     @Synchronized
     fun start(context: Context) {
@@ -42,11 +31,6 @@ object MixNetRuntime {
             nm.stop()
             throw IllegalStateException("MixNet port ${MixNetDetour.PORT} is busy", error)
         }
-        // Pinned servers share the same network watcher; a busy port only disables that pinned server.
-        for ((kind, port) in listOf(MixNetKind.WIFI to PINNED_WIFI_PORT, MixNetKind.CELL to PINNED_CELL_PORT)) {
-            val extra = MixNetSocks5Server(nm, "127.0.0.1", port, only = kind)
-            runCatching { extra.start() }.onSuccess { pinned += extra }
-        }
         networks = nm
         server = socks
     }
@@ -54,8 +38,6 @@ object MixNetRuntime {
     @Synchronized
     fun stop() {
         runCatching { server?.stop() }
-        for (extra in pinned) runCatching { extra.stop() }
-        pinned.clear()
         runCatching { networks?.stop() }
         server = null
         networks = null

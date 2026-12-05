@@ -399,12 +399,18 @@ class LumenVpnService : VpnService() {
         // briefly leaking it outside the VPN.
         val blockingInterface = vpnInterface.takeIf { restartingForNetwork }
         stopRuntimeLocked(closeInterface = blockingInterface == null)
-        // Combined SIM + Wi-Fi: the MixNet server must listen before any core dials its detour,
-        // and the native sockets of OpenConnect/SSTP/obfs are bound through it as well.
-        if (MixNetDetour.isDirect(params.configJson) || MixNetDetour.hasDetour(params.configJson) ||
-            mixNetPreferenceOn()
-        ) {
-            MixNetRuntime.start(this)
+        // Combined SIM + Wi-Fi: the MixNet server must listen before any core dials its detour.
+        // Single-connection protocols never use it (see MixNetDetour.allowedFor): their config
+        // carries OFF_MARKER, and their sockets are only protected as before.
+        val mixOff = runCatching { org.json.JSONObject(params.configJson).optBoolean(MixNetDetour.OFF_MARKER) }.getOrDefault(false)
+        mixNetRun = !mixOff && (MixNetDetour.isDirect(params.configJson) ||
+            MixNetDetour.hasDetour(params.configJson) || mixNetPreferenceOn())
+        if (mixNetRun) {
+            // A MixNet start failure (for example a busy port) must not stop the VPN: it runs without it.
+            runCatching { MixNetRuntime.start(this) }.onFailure {
+                mixNetRun = false
+                VpnLogBus.warning("MIXNET", "combined mode could not start: ${it.message}")
+            }
         }
         OpenConnectSettings.fromConfig(params.configJson)?.let { settings ->
             bringUpOpenConnectLocked(settings, params)
@@ -589,6 +595,9 @@ ${hevAuthLines}misc:
         Log.i(TAG, "VPN started with ${engineType.name}")
     }
 
+    /** True while this run uses combined mode. Set at start, cleared at stop. */
+    @Volatile private var mixNetRun = false
+
     private fun mixNetPreferenceOn(): Boolean = runCatching {
         getSharedPreferences(VpnStartIntentFactory.PREFS_NAME, MODE_PRIVATE)
             .getBoolean(MixNetDetour.PREF_KEY, false)
@@ -603,10 +612,10 @@ ${hevAuthLines}misc:
         if (serverMtu in 576..requested) serverMtu else requested
 
     private fun protectFd(fd: Int): Boolean =
-        (MixNetRuntime.isRunning && MixNetRuntime.bindFd(fd)) || protect(fd)
+        (mixNetRun && MixNetRuntime.isRunning && MixNetRuntime.bindFd(fd)) || protect(fd)
 
     private fun protectSocket(socket: java.net.Socket): Boolean =
-        (MixNetRuntime.isRunning && MixNetRuntime.bindSocket(socket)) || protect(socket)
+        (mixNetRun && MixNetRuntime.isRunning && MixNetRuntime.bindSocket(socket)) || protect(socket)
 
     private fun currentNetworkDnsServers(preferredNetwork: Network? = null): List<String> {
         val manager = getSystemService(ConnectivityManager::class.java)
@@ -672,6 +681,8 @@ ${hevAuthLines}misc:
                 socksPort = sstp.getInt("socks_port")
             )
         }
+        // Combined-mode marker for single-connection protocols: the core must not see it.
+        runtime.remove(MixNetDetour.OFF_MARKER)
         // Tor nodes: Tor must have bootstrapped before the core dials its SOCKS port.
         val tor = runtime.optJSONObject("_lumen_tor")
         runtime.remove("_lumen_tor")
@@ -1480,6 +1491,7 @@ ${hevAuthLines}misc:
         runningProfilePolicy = null
         _activeProxySession.value = null
         stopObfsRelay()
+        mixNetRun = false
         MixNetRuntime.stop()
         trafficStatsJob?.cancel()
         trafficStatsJob = null

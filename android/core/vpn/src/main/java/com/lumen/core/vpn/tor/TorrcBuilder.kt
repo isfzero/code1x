@@ -16,13 +16,6 @@ object TorrcBuilder {
         // IPv6Traffic: Tor must accept IPv6 destinations from the VPN, otherwise it refuses them.
         appendLine("SocksPort 127.0.0.1:${cfg.getInt("socks")} IPv6Traffic")
         dataDir?.let { appendLine("DataDirectory ${clean(it.absolutePath)}") }
-        // Combined SIM + Wi-Fi: Tor's own connections to its bridges go through the MixNet SOCKS server.
-        // Not with a pluggable transport: its "ClientTransportPlugin ... socks5" line is already an
-        // external proxy, and Tor refuses a second proxy type ("another proxy type"). Those transports
-        // get the MixNet address through PtManager instead.
-        if (ptPorts.isEmpty()) {
-            cfg.optInt("upstream_socks").takeIf { it > 0 }?.let { appendLine("Socks5Proxy 127.0.0.1:$it") }
-        }
         appendLine("Log notice file ${cfg.getString("log")}")
         appendLine("DisableNetwork 0")
         appendLine("ClientOnly 1")

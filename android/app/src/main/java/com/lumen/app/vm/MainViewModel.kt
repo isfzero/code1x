@@ -1531,8 +1531,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Applies the MixNet detour to a sing-box config when the mode is on; other configs pass through. */
-    private fun applyMixNet(configJson: String): String =
-        if (_mixNetEnabled.value) com.lumen.core.config.mixnet.MixNetDetour.apply(configJson) else configJson
+    private fun applyMixNet(configJson: String, scheme: String): String {
+        if (!_mixNetEnabled.value) return configJson
+        // Single-connection protocols keep their own path; the service reads the marker.
+        if (!com.lumen.core.config.mixnet.MixNetDetour.allowedFor(scheme)) {
+            return runCatching { JSONObject(configJson).put(com.lumen.core.config.mixnet.MixNetDetour.OFF_MARKER, true).toString() }
+                .getOrDefault(configJson)
+        }
+        return com.lumen.core.config.mixnet.MixNetDetour.apply(configJson)
+    }
 
     /** Start parameters of the "no VPN" entry: the TUN feeds the MixNet server directly. */
     private suspend fun buildMixNetDirectIntent(context: Context, reportErrors: Boolean): Intent? {
@@ -4357,7 +4364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         put(com.lumen.core.vpn.ProfilePolicyEnforcer.CONFIG_KEY, policy.toJson()
                             .put("storeHash", selected.link.removePrefix(ProtectedProfileCodec.PREFIX + "store/").substringBefore('/')))
                     }
-                }.toString() else withOpenConnect(selected.link, withPsiphonSidecar(parsedSelected, withTorSidecar(parsedSelected, withSstpSidecar(parsedSelected, configJson))))),
+                }.toString() else withOpenConnect(selected.link, withPsiphonSidecar(parsedSelected, withTorSidecar(parsedSelected, withSstpSidecar(parsedSelected, configJson)))), parsedSelected.scheme),
             engineType = "SINGBOX",
             splitMode = _splitMode.value.name,
             splitPackages = _splitPackages.value,

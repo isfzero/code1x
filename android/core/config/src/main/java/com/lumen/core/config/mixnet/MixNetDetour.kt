@@ -23,6 +23,27 @@ object MixNetDetour {
     /** Marker of the no-VPN mode: the TUN feeds the MixNet server directly, with no core. */
     const val DIRECT_MARKER = "_lumen_mixnet_direct"
 
+    /**
+     * Set in a start config when combined mode is on but this protocol must not use it. The
+     * service removes it before the config reaches a core.
+     */
+    const val OFF_MARKER = "_lumen_mixnet_off"
+
+    /**
+     * Protocols that keep one long connection (the WireGuard family, OpenVPN, Tor, Psiphon, SSTP,
+     * OpenConnect). One TCP or UDP connection cannot be split across two networks, so combined
+     * mode stays off for them. Everything else, including the sing-box protocols and any protocol
+     * that comes in through a subscription, keeps it.
+     */
+    private val SINGLE_CONNECTION_SCHEMES = setOf(
+        "awg", "amneziawg", "amnezia-wg", "wireguard", "wg", "warp",
+        "openvpn", "ovpn", "openvpn-client",
+        "tor", "psiphon", "sstp", "openconnect", "ocserv",
+    )
+
+    /** True when combined mode may be used for a node with this scheme. */
+    fun allowedFor(scheme: String): Boolean = scheme.trim().lowercase() !in SINGLE_CONNECTION_SCHEMES
+
     /** Outbounds that dial nothing, so a detour would be meaningless or invalid. */
     private val NON_DIAL_TYPES = setOf("direct", "block", "dns", "selector", "urltest")
 
