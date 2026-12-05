@@ -99,7 +99,8 @@ open class TorRunnerService : Service() {
      */
     private fun installCrashHandler() {
         val dir = slotDir(this, slot)
-        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+        Thread.setDefaultUncaughtExceptionHandler { thread, e ->
+            com.lumen.core.vpn.CrashRecorder.record(this, thread.name, e)
             val reason = "${e.javaClass.simpleName}: ${e.message.orEmpty().take(160)}"
             runCatching { writeState("error:Tor process crashed ($reason)") }
             runCatching { File(dir, "tor.log").appendText("[crash] ${e.stackTraceToString().take(4000)}\n") }

@@ -22,6 +22,8 @@ data class VpnLogRetention(
         const val MAX_MAX_BYTES = 64L * 1024 * 1024
         const val MIN_MAX_ENTRIES = 100
         const val MAX_MAX_ENTRIES = 200_000
+        const val PURGE_INTERVAL_MS = 2L * 24 * 60 * 60 * 1000
+        private const val PURGE_STAMP_NAME = "purged_at"
     }
 }
 
@@ -54,6 +56,10 @@ class VpnLogStore(
     // restart continues that segment's budget instead of starting a fresh one.
     private var activeBytes = -1L
     private var activeEntries = 0
+    // When the logs were last cleared. Everything in the directory is dropped once this is
+    // older than PURGE_INTERVAL_MS, so the stored data never grows past two days of records.
+    private val purgeStamp = File(directory, PURGE_STAMP_NAME)
+    private var purgedAt = readPurgeStamp()
 
     @Synchronized
     fun setRetention(value: VpnLogRetention) {
@@ -66,6 +72,7 @@ class VpnLogStore(
 
     @Synchronized
     fun append(entry: VpnLogEntry) {
+        purgeIfDue()
         val bytes = (encode(entry) + "\n").toByteArray(Charsets.UTF_8)
         openSegment()
         rotateIfNeeded(bytes.size)
@@ -108,8 +115,36 @@ class VpnLogStore(
         stream = null
         runCatching { activeFile.delete() }
         runCatching { archiveFile.delete() }
+        // Crash and exit records are part of the logs: clearing them clears them too.
+        directory.listFiles()?.forEach { file ->
+            if (file.name.startsWith(CrashRecorder.CRASH_PREFIX) || file.name.startsWith(CrashRecorder.EXIT_PREFIX)) {
+                runCatching { file.delete() }
+            }
+        }
         activeBytes = -1L
         activeEntries = 0
+    }
+
+    /**
+     * Clears everything once the last clear is [PURGE_INTERVAL_MS] old. The first call after an
+     * install only starts the clock, so a fresh install keeps its records for two days.
+     */
+    @Synchronized
+    fun purgeIfDue(now: Long = System.currentTimeMillis()) {
+        if (now - purgedAt < PURGE_INTERVAL_MS) return
+        clear()
+        purgedAt = now
+        writePurgeStamp(now)
+    }
+
+    private fun readPurgeStamp(): Long = runCatching { purgeStamp.readText().trim().toLong() }
+        .getOrElse { System.currentTimeMillis().also { writePurgeStamp(it) } }
+
+    private fun writePurgeStamp(value: Long) {
+        runCatching {
+            directory.mkdirs()
+            purgeStamp.writeText(value.toString())
+        }
     }
 
     /**

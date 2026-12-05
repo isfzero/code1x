@@ -2302,7 +2302,8 @@ fun LumenApp(
 
 
 
-                        onExportText = { viewModel.exportLogText(context, it) }
+                        onExportText = { viewModel.exportLogText(context, it) },
+                        onSendDiagnostics = { viewModel.sendDiagnostics(context) }
 
 
 

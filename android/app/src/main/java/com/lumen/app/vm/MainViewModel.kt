@@ -716,6 +716,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Shares the crash, process-exit and recent log records as one text. */
+    fun sendDiagnostics(context: Context) {
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) { com.lumen.core.vpn.CrashRecorder.diagnostics(getApplication()) }
+            if (text.isBlank()) return@launch
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Lumen diagnostics")
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(
+                Intent.createChooser(intent, "Send diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
     /** Shares exactly what the viewer's filter selected. */
     fun exportLogText(context: Context, text: String) = shareLogText(context, text)
 

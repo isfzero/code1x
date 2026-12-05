@@ -137,6 +137,7 @@ object VpnLogBus {
         val directory = runCatching { logDirectory(app) }.getOrNull() ?: return
         val store = attach(directory) ?: return
         submit {
+            runCatching { store.purgeIfDue() }
             val restored = runCatching { store.readTail(MAX_ENTRIES) }.getOrDefault(emptyList())
             if (restored.isNotEmpty()) {
                 _entries.update { (restored + it).takeLast(MAX_ENTRIES) }

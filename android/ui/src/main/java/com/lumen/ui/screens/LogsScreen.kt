@@ -40,6 +40,7 @@ fun LogsScreen(
     logs: List<String>, onClear: () -> Unit, onExport: () -> Unit,
     onBack: (() -> Unit)? = null, entries: List<LogEntryUi> = emptyList(),
     onLoadMore: (() -> Unit)? = null, onExportText: ((String) -> Unit)? = null,
+    onSendDiagnostics: (() -> Unit)? = null,
     modifier: Modifier = Modifier, persistPreferences: Boolean = true,
     isLoadingHistory: Boolean = false
 ) {
@@ -83,6 +84,11 @@ fun LogsScreen(
                 style = MaterialTheme.typography.labelSmall, fontFamily = LumenMono,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
+            if (onSendDiagnostics != null) {
+                TextButton(onClick = onSendDiagnostics) {
+                    Text("Send diagnostics / ارسال گزارش کامل", style = MaterialTheme.typography.labelSmall)
+                }
+            }
             if (isLoadingHistory) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 Text(s.logHistoryLoading, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall)
