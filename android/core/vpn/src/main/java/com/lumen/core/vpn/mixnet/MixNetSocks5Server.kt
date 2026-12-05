@@ -183,14 +183,14 @@ class MixNetSocks5Server(
         val signals = LinkedBlockingQueue<Boolean>()
         for (link in links) {
             pool.execute {
-                val socket = connectOn(link, target, port)
-                if (socket != null && winner.compareAndSet(null, socket to link)) {
-                    signals.put(true)
-                } else {
-                    // A late success after a winner exists is closed here, so nothing leaks.
-                    socket?.let { runCatching { it.close() } }
-                    signals.put(false)
-                }
+                // The pool is shut down with interrupts when the server stops, so this body must
+                // never throw: an exception here would crash the whole app. offer() never blocks,
+                // which is why it is used instead of put().
+                val socket = runCatching { connectOn(link, target, port) }.getOrNull()
+                val won = socket != null && winner.compareAndSet(null, socket to link)
+                // A late success after a winner exists is closed here, so nothing leaks.
+                if (!won) socket?.let { runCatching { it.close() } }
+                signals.offer(won)
             }
         }
         var failures = 0

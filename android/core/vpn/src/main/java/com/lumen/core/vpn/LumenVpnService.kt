@@ -343,7 +343,7 @@ class LumenVpnService : VpnService() {
         }
 
         val builder = Builder()
-            .setMtu(params.mtu)
+            .setMtu(openConnectTunnelMtu(ip.MTU, params.mtu))
             .addAddress(ip.addr, OpenConnectSettings.prefixOf(ip.netmask))
             .addRoute("0.0.0.0", 0)
             .setSession("OpenConnect ${settings.server}")
@@ -595,6 +595,13 @@ ${hevAuthLines}misc:
     }.getOrDefault(false)
 
     /** Keeps a native core's socket out of the VPN: bound to a MixNet network when it runs, else protected. */
+    /**
+     * The MTU of the OpenConnect tunnel as the server gives it. A TUN MTU above that drops every
+     * packet that does not fit inside the tunnel, so TCP keeps retransmitting and the speed falls.
+     */
+    private fun openConnectTunnelMtu(serverMtu: Int, requested: Int): Int =
+        if (serverMtu in 576..requested) serverMtu else requested
+
     private fun protectFd(fd: Int): Boolean =
         (MixNetRuntime.isRunning && MixNetRuntime.bindFd(fd)) || protect(fd)
 
