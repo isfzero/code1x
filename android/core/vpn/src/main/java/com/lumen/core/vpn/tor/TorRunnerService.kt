@@ -127,14 +127,14 @@ open class TorRunnerService : Service() {
     }
 
     /** Starts the pluggable transports this bridge list needs and returns their local ports. */
-    private fun startTransports(lines: List<String>): Map<String, Int> {
+    private fun startTransports(lines: List<String>, upstream: String = ""): Map<String, Int> {
         val ports = LinkedHashMap<String, Int>()
         val types = lines.map { TorBridges.typeOf(it) }.filter { it != "vanilla" }.toSet()
         if (types.isNotEmpty()) {
             val m = PtManager(File(slotDir(this, slot), "pt_state"))
             pt = m
             lines.firstOrNull { TorBridges.typeOf(it) == "snowflake" }?.let { m.configureSnowflake(it) }
-            for (t in types) ports[t] = m.start(t)
+            for (t in types) ports[t] = m.start(t, upstream)
         }
         return ports
     }
@@ -159,7 +159,9 @@ open class TorRunnerService : Service() {
     }
 
     private fun launchProcess(cfg: JSONObject, lines: List<String>, dir: File, torBin: File) {
-        val ports = startTransports(lines)
+        // With combined SIM + Wi-Fi on, the transport dials through the MixNet SOCKS server.
+        val upstream = cfg.optInt("upstream_socks").takeIf { it > 0 }?.let { "socks5://127.0.0.1:$it" }.orEmpty()
+        val ports = startTransports(lines, upstream)
         val dataDir = File(dir, "data").apply { mkdirs() }
         checkGeoIp(cfg)
         val torrc = File(dir, "torrc")

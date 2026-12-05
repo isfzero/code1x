@@ -133,9 +133,12 @@ object TorSidecar {
         val first = runSlot(context, slot, cand, failures, upstream = mixed)
         if (first != null || !mixed) return first
         val reason = failures.toList().drop(before).lastOrNull().orEmpty()
-        if (!reason.contains("Reading config failed")) return null
+        // Refused config, or no progress at all through MixNet: the same bridge is tried once directly.
+        val refused = reason.contains("Reading config failed")
+        val stalled = reason.contains("stopped at 0%")
+        if (!refused && !stalled) return null
         val warning = torWarning(context, slot)
-        VpnLogBus.warning(TAG, "${cand.transport}: Tor refused the MixNet setting ($warning); trying without MixNet")
+        VpnLogBus.warning(TAG, "${cand.transport}: Tor did not connect through MixNet ($warning); trying without MixNet")
         return runSlot(context, slot, cand, failures, upstream = false)
     }
 

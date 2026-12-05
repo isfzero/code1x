@@ -49,14 +49,17 @@ class PtManager(stateDir: File) {
         runCatching { cls.getMethod(name, String::class.java).invoke(controller, v) }
     }
 
-    /** Starts a transport and returns its local SOCKS port. */
-    fun start(transport: String): Int {
+    /**
+     * Starts a transport and returns its local SOCKS port. [upstream] is the proxy the transport
+     * dials through (a socks5:// URL, or empty for a direct connection).
+     */
+    fun start(transport: String, upstream: String = ""): Int {
         val aliases = if (transport == "meek_lite") listOf("meek_lite", "meek") else listOf(transport)
         var last: Throwable? = null
         for (name in aliases) {
             try {
                 val m2 = cls.methods.firstOrNull { it.name == "start" && it.parameterTypes.size == 2 }
-                if (m2 != null) unwrap { m2.invoke(controller, name, "") }
+                if (m2 != null) unwrap { m2.invoke(controller, name, upstream) }
                 else unwrap { cls.methods.first { it.name == "start" && it.parameterTypes.size == 1 }.invoke(controller, name) }
                 val portM = cls.methods.first { it.name == "port" && it.parameterTypes.size == 1 }
                 val port = (unwrap { portM.invoke(controller, name) } as Number).toInt()

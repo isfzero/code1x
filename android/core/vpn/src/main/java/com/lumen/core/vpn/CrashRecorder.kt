@@ -25,6 +25,8 @@ import java.util.Locale
  * removes them too.
  */
 object CrashRecorder {
+    private const val TOR_TAIL_LINES = 120
+
     private const val PREFS = "crash_recorder"
     private const val KEY_LAST_EXIT = "last_exit_ts"
     private const val MAX_TRACE_BYTES = 256 * 1024
@@ -121,7 +123,33 @@ object CrashRecorder {
             "=== ${file.name} ===\n" + runCatching { file.readText() }.getOrDefault("")
         }
         val log = VpnLogBus.exportText(EXPORT_LOG_ENTRIES)
-        return (records + "\n\n=== Log ===\n" + log).takeLast(EXPORT_CHARS)
+        // Tor goes last: the export keeps the end of the text, and the Tor section is the part that is needed.
+        return (records + "\n\n=== Log ===\n" + log + "\n\n" + torDiagnostics(app)).takeLast(EXPORT_CHARS)
+    }
+
+    /**
+     * The Tor side of the diagnostics: per slot, its state, the torrc it ran with, and the last lines
+     * of its output. This is where Tor's own reason for a stall (for example a pluggable transport
+     * refusing a proxy) is written.
+     */
+    private fun torDiagnostics(app: Context): String = buildString {
+        appendLine("=== Tor ===")
+        for (slot in 0 until com.lumen.core.vpn.tor.TorSidecar.MAX_PARALLEL) {
+            val dir = com.lumen.core.vpn.tor.TorRunnerService.slotDir(app, slot)
+            if (!dir.isDirectory) continue
+            appendLine("--- slot $slot ---")
+            appendLine("state: " + runCatching { File(dir, "runner.state").readText().trim() }.getOrDefault("none"))
+            runCatching { File(dir, "torrc").readText() }.getOrNull()?.let {
+                appendLine("torrc:")
+                appendLine(it.trimEnd())
+            }
+            for (name in listOf("stdout.log", "tor.log")) {
+                val lines = runCatching { File(dir, name).readLines() }.getOrDefault(emptyList())
+                if (lines.isEmpty()) continue
+                appendLine("$name (last ${minOf(lines.size, TOR_TAIL_LINES)} lines):")
+                lines.takeLast(TOR_TAIL_LINES).forEach { appendLine(it) }
+            }
+        }
     }
 
     private fun writeFile(context: Context, name: String, text: String) {
