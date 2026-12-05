@@ -16,8 +16,6 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.atomic.AtomicReference
 
 /** How long one TCP connect may take on one network before it counts as failed. */
 private const val CONNECT_TIMEOUT_MS = 3000
@@ -178,28 +176,17 @@ class MixNetSocks5Server(
 
     /** Races the connect over all usable networks. Returns the winner, or null when every one failed. */
     private fun raceConnect(target: Target, port: Int): Pair<Socket, MixNetLink>? {
-        val links = networks.available()
-        if (links.isEmpty()) return null
-        val winner = AtomicReference<Pair<Socket, MixNetLink>?>(null)
-        val signals = LinkedBlockingQueue<Boolean>()
-        for (link in links) {
-            pool.execute {
-                // The pool is shut down with interrupts when the server stops, so this body must
-                // never throw: an exception here would crash the whole app. offer() never blocks,
-                // which is why it is used instead of put().
-                val socket = runCatching { connectOn(link, target, port) }.getOrNull()
-                val won = socket != null && winner.compareAndSet(null, socket to link)
-                // A late success after a winner exists is closed here, so nothing leaks.
-                if (!won) socket?.let { runCatching { it.close() } }
-                signals.offer(won)
+        // Each new connection starts on the less loaded network; the other one is tried only when
+        // that fails. Racing both (the old way) let the faster network take nearly every connection.
+        for (link in networks.balanced()) {
+            val socket = runCatching { connectOn(link, target, port) }.getOrNull()
+            if (socket != null) {
+                networks.markOk(link.kind)
+                return socket to link
             }
+            networks.markFailed(link.kind)
         }
-        var failures = 0
-        while (true) {
-            if (signals.take()) return winner.get()
-            failures++
-            if (failures == links.size) return null
-        }
+        return null
     }
 
     private fun connectOn(link: MixNetLink, target: Target, port: Int): Socket? {

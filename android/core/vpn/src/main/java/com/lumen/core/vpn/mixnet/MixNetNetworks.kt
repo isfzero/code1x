@@ -31,6 +31,9 @@ class MixNetNetworks(context: Context) {
     private val total = arrayOf(AtomicInteger(), AtomicInteger())
     private val bytes = arrayOf(AtomicLong(), AtomicLong())
     private val turn = AtomicInteger()
+    // Connect failures in a row per network, and when the last one happened (see [balanced]).
+    private val failStreak = arrayOf(AtomicInteger(), AtomicInteger())
+    private val lastFailAt = arrayOf(AtomicLong(), AtomicLong())
     private val callbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
 
     @Synchronized
@@ -46,6 +49,13 @@ class MixNetNetworks(context: Context) {
         callbacks.clear()
         wifi = null
         cell = null
+    }
+
+    private companion object {
+        /** Failures in a row before a network is tried last. */
+        const val FAILS_BEFORE_HOLD = 3
+        /** How long a network stays last after such a streak. */
+        const val HOLD_MS = 4_000L
     }
 
     private fun request(transport: Int, kind: MixNetKind): ConnectivityManager.NetworkCallback {
@@ -116,6 +126,41 @@ class MixNetNetworks(context: Context) {
             turn.getAndIncrement() % 2 == 0 -> wifiLink
             else -> cellLink
         }
+    }
+
+    /**
+     * The usable links in the order a new TCP connection should try them: the less loaded network
+     * first, so connections are shared between the two networks rather than going to the faster one.
+     * A network that failed several times in a row is tried last for a short while.
+     */
+    fun balanced(): List<MixNetLink> {
+        val links = available()
+        if (links.size < 2) return links
+        val now = System.currentTimeMillis()
+        val (good, held) = links.partition { link ->
+            val i = link.kind.ordinal
+            failStreak[i].get() < FAILS_BEFORE_HOLD || now - lastFailAt[i].get() >= HOLD_MS
+        }
+        if (good.size < 2) return good + held
+        val wifi = good.first { it.kind == MixNetKind.WIFI }
+        val cell = good.first { it.kind == MixNetKind.CELL }
+        val wifiLoad = active[MixNetKind.WIFI.ordinal].get()
+        val cellLoad = active[MixNetKind.CELL.ordinal].get()
+        val preferWifi = when {
+            wifiLoad < cellLoad -> true
+            cellLoad < wifiLoad -> false
+            else -> turn.getAndIncrement() % 2 == 0
+        }
+        return if (preferWifi) listOf(wifi, cell) + held else listOf(cell, wifi) + held
+    }
+
+    fun markOk(kind: MixNetKind) {
+        failStreak[kind.ordinal].set(0)
+    }
+
+    fun markFailed(kind: MixNetKind) {
+        failStreak[kind.ordinal].incrementAndGet()
+        lastFailAt[kind.ordinal].set(System.currentTimeMillis())
     }
 
     fun onOpen(kind: MixNetKind) {
