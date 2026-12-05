@@ -3,6 +3,7 @@ package com.lumen.core.vpn.mixnet
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import com.lumen.core.config.mixnet.MixNetDetour
+import com.lumen.core.vpn.VpnLogBus
 import java.net.Socket
 
 /**
@@ -42,14 +43,26 @@ object MixNetRuntime {
     /** Binds a connected or unconnected socket to a network chosen for it. False when none is usable. */
     fun bindSocket(socket: Socket): Boolean {
         val link = networks?.pick() ?: return false
-        return runCatching { link.network.bindSocket(socket) }.isSuccess
+        val bound = runCatching { link.network.bindSocket(socket) }.isSuccess
+        if (bound) logBound(link)
+        return bound
     }
 
     /** Same as [bindSocket] for a raw descriptor handed over by a native library. */
     fun bindFd(fd: Int): Boolean {
         val link = networks?.pick() ?: return false
-        return runCatching {
+        val bound = runCatching {
             ParcelFileDescriptor.fromFd(fd).use { duplicate -> link.network.bindSocket(duplicate.fileDescriptor) }
         }.isSuccess
+        if (bound) logBound(link)
+        return bound
+    }
+
+    /**
+     * A tunnel protocol (OpenConnect, SSTP) keeps one TCP or UDP connection, which can only sit on one
+     * network at a time. This records which network carries it, so the mode can be checked in the logs.
+     */
+    private fun logBound(link: MixNetLink) {
+        VpnLogBus.info("MIXNET", "tunnel connection bound to ${link.kind.name}")
     }
 }

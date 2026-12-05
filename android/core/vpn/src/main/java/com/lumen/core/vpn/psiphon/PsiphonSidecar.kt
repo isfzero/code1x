@@ -2,8 +2,10 @@ package com.lumen.core.vpn.psiphon
 
 import android.content.Context
 import android.util.Base64
+import com.lumen.core.config.mixnet.MixNetDetour
 import com.lumen.core.config.psiphon.PsiphonLinks
 import com.lumen.core.vpn.VpnLogBus
+import com.lumen.core.vpn.mixnet.MixNetRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
@@ -376,6 +378,11 @@ object PsiphonSidecar {
         }
         if (probe) json.put("DisableTactics", true)
         if (PsiphonPrefs.beastMode(context)) json.put("AggressiveEstablishment", true)
+        // Combined SIM + Wi-Fi: the tunnel's own connections go through the MixNet SOCKS server.
+        // Probes run in the app process, where MixNet is not listening, so they stay direct.
+        if (!probe && MixNetRuntime.isRunning) {
+            json.put("UpstreamProxyURL", "socks5://127.0.0.1:${MixNetDetour.PORT}")
+        }
         return json.toString()
     }
 

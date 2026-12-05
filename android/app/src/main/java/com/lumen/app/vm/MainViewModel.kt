@@ -721,14 +721,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val text = withContext(Dispatchers.IO) { com.lumen.core.vpn.CrashRecorder.diagnostics(getApplication()) }
             if (text.isBlank()) return@launch
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Lumen diagnostics")
-                putExtra(Intent.EXTRA_TEXT, text)
-            }
-            context.startActivity(
-                Intent.createChooser(intent, "Send diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            saveAndShare(context, "diagnostics", "Lumen diagnostics", "Send diagnostics", text)
         }
     }
 
@@ -737,14 +730,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun shareLogText(context: Context, text: String) {
         if (text.isBlank()) return
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Lumen logs")
-            putExtra(Intent.EXTRA_TEXT, text)
+        saveAndShare(context, "logs", "Lumen logs", "Export logs", text)
+    }
+
+    /**
+     * Writes [text] to Downloads as a .txt file, reports where it went, then opens the share sheet
+     * with the same text. The file is what stays on the phone; the share is for sending it out.
+     */
+    private fun saveAndShare(context: Context, kind: String, subject: String, chooserTitle: String, text: String) {
+        viewModelScope.launch {
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+            val fileName = "lumen-$kind-$stamp.txt"
+            val saved = withContext(Dispatchers.IO) {
+                com.lumen.app.logs.LogFileSaver.save(context.applicationContext, fileName, text)
+            }
+            android.widget.Toast.makeText(
+                context,
+                if (saved) "Saved to Downloads: $fileName" else "Could not save the file; sharing only",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            context.startActivity(
+                Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
-        context.startActivity(
-            Intent.createChooser(intent, "Export logs").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
     }
 
     // ---------- Settings ----------
@@ -2579,13 +2592,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         adoptProfileTitle: Boolean = false,
         automatic: Boolean = false
     ): Int {
-        if (sub.url == TorBridges.SUBSCRIPTION_URL) refreshTorBridgeCountries()
         // Claim atomically: a StateFlow read+write does not serialize concurrent imports.
         if (!subscriptionRefreshClaims.add(sub.id)) return 0
         _refreshingIds.update { it + sub.id }
         val startedEpoch = subscriptionRefreshEpoch.get()
         var importedCount = 0
         try {
+            // Inside the try: a failure here used to escape the coroutine and close the app.
+            if (sub.url == TorBridges.SUBSCRIPTION_URL) refreshTorCountriesSafely()
             val requested = subscriptionDao.getSubscriptionSnapshot(sub.id) ?: return 0
             if (requested.url != sub.url) return 0
             fun accepts(current: SubscriptionEntity?): Boolean = canApplySubscriptionRefresh(
@@ -4888,6 +4902,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             connection.disconnect()
         }
     }.getOrNull()
+
+    /** The country map is optional: any failure while reading it is logged and the old map stays. */
+    private fun refreshTorCountriesSafely() {
+        try {
+            refreshTorBridgeCountries()
+        } catch (e: Exception) {
+            log("Tor country list not updated: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
 
     /** Reloads the bridge country map from the bridges branch. Keeps the old map when it fails. */
     private fun refreshTorBridgeCountries() {

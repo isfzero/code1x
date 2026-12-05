@@ -83,6 +83,14 @@ class MixNetNetworks(context: Context) {
         cell?.let { MixNetLink(MixNetKind.CELL, it) }
     )
 
+    /** The IPv4 resolvers that [link]'s network itself announces (the operator's or the router's). */
+    fun resolversOf(link: MixNetLink): List<String> = runCatching {
+        cm.getLinkProperties(link.network)?.dnsServers.orEmpty()
+            .mapNotNull { it.hostAddress }
+            .filter { it.count { c -> c == '.' } == 3 && it.all { c -> c.isDigit() || c == '.' } }
+            .distinct()
+    }.getOrDefault(emptyList())
+
     /** Picks the network for a new flow, skipping the kinds in [exclude] (ones that already failed). */
     fun pick(exclude: Set<MixNetKind> = emptySet()): MixNetLink? {
         val wifiLink = wifi?.takeIf { MixNetKind.WIFI !in exclude }?.let { MixNetLink(MixNetKind.WIFI, it) }

@@ -1,8 +1,10 @@
 package com.lumen.core.vpn.tor
 
 import android.content.Context
+import com.lumen.core.config.mixnet.MixNetDetour
 import com.lumen.core.config.tor.torSlotPort
 import com.lumen.core.vpn.VpnLogBus
+import com.lumen.core.vpn.mixnet.MixNetRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -136,6 +138,8 @@ object TorSidecar {
             publish()
             val cfg = JSONObject()
                 .put("socks", port)
+                // Only when the MixNet server is really listening; otherwise Tor would find no route at all.
+                .put("upstream_socks", if (MixNetRuntime.isRunning) MixNetDetour.PORT else 0)
                 .put("log", log.absolutePath)
                 .put("bridges", JSONArray().put(cand.line))
                 .put("exit_country", cand.exit)

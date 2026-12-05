@@ -76,6 +76,15 @@ object MixNetDetour {
 
     private fun isDialing(outbound: JSONObject): Boolean {
         val type = outbound.optString("type")
-        return type.isNotEmpty() && type !in NON_DIAL_TYPES
+        return type.isNotEmpty() && type !in NON_DIAL_TYPES && !isLoopback(outbound)
     }
+
+    /**
+     * Tor, Psiphon and SSTP are local SOCKS servers that the app runs on loopback. Their outbound
+     * dials 127.0.0.1, which must stay local: a detour would send it into MixNet, which binds
+     * to the physical networks and cannot reach loopback. Those sidecars get MixNet on their own
+     * upstream instead (see TorrcBuilder and PsiphonSidecar).
+     */
+    private fun isLoopback(outbound: JSONObject): Boolean =
+        outbound.optString("server").lowercase() in setOf("127.0.0.1", "localhost", "::1")
 }
