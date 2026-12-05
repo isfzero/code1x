@@ -749,10 +749,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (saved) "Saved to Downloads: $fileName" else "Could not save the file; sharing only",
                 android.widget.Toast.LENGTH_LONG
             ).show()
+            // The share carries the file (through a FileProvider). A very large text payload is
+            // silently dropped by the system share sheet, which is why the sheet did not appear.
+            val shared = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.cacheDir, "logs").apply { mkdirs() }
+                    val file = File(dir, fileName).apply { writeText(text, Charsets.UTF_8) }
+                    androidx.core.content.FileProvider.getUriForFile(
+                        context, "${context.packageName}.logshare", file
+                    )
+                }.getOrNull()
+            }
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, text)
+                if (shared != null) {
+                    putExtra(Intent.EXTRA_STREAM, shared)
+                    clipData = android.content.ClipData.newRawUri(subject, shared)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } else {
+                    putExtra(Intent.EXTRA_TEXT, text.takeLast(100_000))
+                }
             }
             context.startActivity(
                 Intent.createChooser(intent, chooserTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -34,7 +34,9 @@ private const val CONNECT_TIMEOUT_MS = 3000
 class MixNetSocks5Server(
     private val networks: MixNetNetworks,
     private val host: String,
-    private val port: Int
+    private val port: Int,
+    /** When set, TCP connections use only this network (a server pinned to one link). */
+    private val only: MixNetKind? = null,
 ) {
     private val pool = Executors.newCachedThreadPool { runnable ->
         Thread(runnable).apply { isDaemon = true }
@@ -177,7 +179,7 @@ class MixNetSocks5Server(
 
     /** Races the connect over all usable networks. Returns the winner, or null when every one failed. */
     private fun raceConnect(target: Target, port: Int): Pair<Socket, MixNetLink>? {
-        val links = networks.available()
+        val links = networks.available().filter { only == null || it.kind == only }
         if (links.isEmpty()) return null
         val winner = AtomicReference<Pair<Socket, MixNetLink>?>(null)
         val signals = LinkedBlockingQueue<Boolean>()

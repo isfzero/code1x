@@ -37,6 +37,11 @@ object TorSidecar {
     private const val RACE_TIMEOUT_MS = 480_000L
     private const val POLL_MS = 500L
     const val MAX_PARALLEL = 3
+    /** How long the second pinned instance may take after the first one works. */
+    private const val PINNED_WAIT_MS = 90_000L
+
+    /** True while two instances run, each pinned to one network (combined SIM + Wi-Fi mode). */
+    @Volatile private var pinned = false
     private val bootstrapRe = Regex("Bootstrapped (\\d+)%")
 
     /** One bridge to try. */
@@ -72,6 +77,14 @@ object TorSidecar {
                 File(context.applicationInfo.nativeLibraryDir).list()?.filter { it.contains("tor") }?.joinToString(", ")
             }.getOrNull().orEmpty()
             VpnLogBus.warning(TAG, "tor binary ${binary.name} is not packaged; trying one bridge at a time. Found: $nearby")
+        }
+        // Combined SIM + Wi-Fi with both networks up: one Tor instance per network, balanced locally.
+        if (binary.exists() && MixNetRuntime.isRunning && MixNetRuntime.bothLinksUp()) {
+            pinned = true
+            val won = racePinned(context, ConcurrentLinkedQueue(candidates), ConcurrentLinkedQueue())
+            if (won.isNotEmpty()) return finishPinned(won)
+            VpnLogBus.warning(TAG, "Pinned Tor instances did not connect; trying the shared path")
+            pinned = false
         }
         val slots = if (candidates.size > 1 && binary.exists()) min(MAX_PARALLEL, candidates.size) else 1
         val queue = ConcurrentLinkedQueue(candidates)
@@ -115,6 +128,51 @@ object TorSidecar {
         }
         _progress.value = 100
         VpnLogBus.info(TAG, "Tor is ready on 127.0.0.1:${winner.port} via ${winner.transport}")
+        return winner
+    }
+
+    /**
+     * Two instances, one pinned to Wi-Fi and one to the mobile network. Each takes candidates until
+     * one works. After the first success the other gets [PINNED_WAIT_MS] more.
+     */
+    private suspend fun racePinned(
+        context: Context,
+        queue: ConcurrentLinkedQueue<Candidate>,
+        failures: ConcurrentLinkedQueue<String>,
+    ): List<Winner> = coroutineScope {
+        _progress.value = 0
+        val winners = ConcurrentLinkedQueue<Winner>()
+        val jobs = (0 until 2).map { slot ->
+            launch(Dispatchers.IO) {
+                while (true) {
+                    val next = queue.poll() ?: break
+                    val w = runCandidate(context, slot, next, failures)
+                    if (w != null) {
+                        winners.add(w)
+                        break
+                    }
+                }
+            }
+        }
+        withTimeoutOrNull(RACE_TIMEOUT_MS) {
+            while (winners.isEmpty() && jobs.any { it.isActive }) delay(POLL_MS)
+        }
+        if (winners.isNotEmpty()) withTimeoutOrNull(PINNED_WAIT_MS) { jobs.forEach { it.join() } }
+        jobs.forEach { if (it.isActive) it.cancel() }
+        winners.toList()
+    }
+
+    /** One working instance is used directly; two are balanced by [TorBalancer]. */
+    private fun finishPinned(won: List<Winner>): Winner {
+        val winner = if (won.size > 1) {
+            TorBalancer.start(won.map { it.port })
+            Winner(TorBalancer.PORT, "balanced", won[0].line)
+        } else {
+            won[0]
+        }
+        _progress.value = 100
+        val how = if (won.size > 1) "${won.size} instances, Wi-Fi and mobile" else "one instance"
+        VpnLogBus.info(TAG, "Tor is ready on 127.0.0.1:${winner.port} via ${winner.transport} ($how)")
         return winner
     }
 
@@ -171,7 +229,7 @@ object TorSidecar {
             val cfg = JSONObject()
                 .put("socks", port)
                 // Only when the MixNet server is really listening; otherwise Tor would find no route at all.
-                .put("upstream_socks", if (upstream && MixNetRuntime.isRunning) MixNetDetour.PORT else 0)
+                .put("upstream_socks", upstreamPort(slot, upstream))
                 .put("log", log.absolutePath)
                 .put("bridges", JSONArray().put(cand.line))
                 .put("exit_country", cand.exit)
@@ -189,6 +247,16 @@ object TorSidecar {
         }
         if (result == null) stopSlot(context, slot)
         return result
+    }
+
+    /**
+     * The MixNet port this instance dials through: the pinned port of its network when two
+     * instances run, the shared MixNet port otherwise, and none when MixNet is off.
+     */
+    private fun upstreamPort(slot: Int, upstream: Boolean): Int = when {
+        !upstream || !MixNetRuntime.isRunning -> 0
+        pinned -> MixNetRuntime.pinnedPortFor(slot)
+        else -> MixNetDetour.PORT
     }
 
     /** Waits for bootstrap, then checks that traffic really leaves through the circuit. */
@@ -250,6 +318,8 @@ object TorSidecar {
 
     /** Stops every running Tor instance. Safe to call when nothing is running. */
     fun stop(context: Context) {
+        TorBalancer.stop()
+        pinned = false
         for (slot in 0 until MAX_PARALLEL) stopIfActive(context, slot)
         slotPct.clear()
         _progress.value = -1
