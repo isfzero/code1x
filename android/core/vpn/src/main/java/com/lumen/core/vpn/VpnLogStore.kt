@@ -22,8 +22,6 @@ data class VpnLogRetention(
         const val MAX_MAX_BYTES = 64L * 1024 * 1024
         const val MIN_MAX_ENTRIES = 100
         const val MAX_MAX_ENTRIES = 200_000
-        const val PURGE_INTERVAL_MS = 2L * 24 * 60 * 60 * 1000
-        private const val PURGE_STAMP_NAME = "purged_at"
     }
 }
 
@@ -293,6 +291,8 @@ class VpnLogStore(
     companion object {
         const val ACTIVE_NAME = "vpn-log.txt"
         const val ARCHIVE_NAME = "vpn-log.1.txt"
+        const val PURGE_INTERVAL_MS = 2L * 24 * 60 * 60 * 1000
+        private const val PURGE_STAMP_NAME = "purged_at"
 
         private const val MIN_SEGMENT_BYTES = 4L * 1024
         private const val MAX_LINE_BYTES = 64 * 1024
