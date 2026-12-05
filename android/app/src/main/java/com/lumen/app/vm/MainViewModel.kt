@@ -1441,6 +1441,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val mixNetWatcher = com.lumen.app.mixnet.MixNetLinkWatcher(app)
     val mixNetLinks: StateFlow<com.lumen.app.mixnet.MixNetLinkState> = mixNetWatcher.state
 
+    /**
+     * The NETWORKS panel behind a long press on 2X: link state plus the live MixNet counters.
+     * It samples once a second, only while the panel is on screen (WhileSubscribed).
+     */
+    val mixNetPanel: StateFlow<com.lumen.ui.screens.MixNetPanelUi> = kotlinx.coroutines.flow.flow {
+        var lastWifi = 0L
+        var lastCell = 0L
+        var lastAt = 0L
+        while (true) {
+            val now = System.currentTimeMillis()
+            val stats = com.lumen.core.vpn.mixnet.MixNetRuntime.stats()
+            val link = mixNetWatcher.state.value
+            val seconds = if (lastAt == 0L) 0.0 else (now - lastAt).coerceAtLeast(1L) / 1000.0
+            fun speed(now: Long, last: Long): Long =
+                if (seconds == 0.0) 0L else ((now - last).coerceAtLeast(0L) / seconds).toLong()
+            emit(
+                com.lumen.ui.screens.MixNetPanelUi(
+                    wifi = com.lumen.ui.screens.MixNetNetCard(
+                        up = link.wifi,
+                        traffic = stats.wifi.bytes,
+                        speed = speed(stats.wifi.bytes, lastWifi),
+                        active = stats.wifi.active,
+                        total = stats.wifi.total,
+                    ),
+                    sim = com.lumen.ui.screens.MixNetNetCard(
+                        up = link.sim,
+                        traffic = stats.cell.bytes,
+                        speed = speed(stats.cell.bytes, lastCell),
+                        active = stats.cell.active,
+                        total = stats.cell.total,
+                    ),
+                )
+            )
+            lastWifi = stats.wifi.bytes
+            lastCell = stats.cell.bytes
+            lastAt = now
+            delay(1000)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.lumen.ui.screens.MixNetPanelUi())
+
     init {
         // The watcher holds mobile and Wi-Fi requests, so it runs only while the mode is on.
         if (_mixNetEnabled.value) mixNetWatcher.start()

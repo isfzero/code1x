@@ -1649,11 +1649,13 @@ fun LumenApp(
                     val mixNetOn by viewModel.mixNetEnabled.collectAsStateWithLifecycle()
                     val mixNetNodeState by viewModel.mixNetNode.collectAsStateWithLifecycle()
                     val mixNetLinkState by viewModel.mixNetLinks.collectAsStateWithLifecycle()
+                    val mixNetPanelState by viewModel.mixNetPanel.collectAsStateWithLifecycle()
                     ServerListScreen(
                         mixNetEnabled = mixNetOn,
                         mixNetNode = mixNetNodeState,
                         mixNetWifi = mixNetLinkState.wifi,
                         mixNetSim = mixNetLinkState.sim,
+                        mixNetPanel = mixNetPanelState,
                         onToggleMixNet = viewModel::toggleMixNet,
                         onExportLumen = { node -> if (!node.isProtected) lumenExportNode = node },
                         onOpenPsiphonScan = { viewModel.setPsiphonScanOpen(true) },

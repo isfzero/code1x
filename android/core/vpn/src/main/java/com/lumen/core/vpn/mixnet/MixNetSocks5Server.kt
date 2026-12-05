@@ -171,7 +171,7 @@ class MixNetSocks5Server(
         openTcp.add(socket)
         reply(out, 0)
         client.soTimeout = 0
-        relay(client, socket)
+        relay(client, socket, link.kind)
         return socket to link
     }
 
@@ -231,24 +231,25 @@ class MixNetSocks5Server(
         out.flush()
     }
 
-    private fun relay(client: Socket, remote: Socket) {
+    private fun relay(client: Socket, remote: Socket, kind: MixNetKind) {
         val upload = Thread {
-            pipe(client.getInputStream(), remote.getOutputStream())
+            pipe(client.getInputStream(), remote.getOutputStream(), kind)
             runCatching { remote.shutdownOutput() }
         }
         upload.isDaemon = true
         upload.start()
-        pipe(remote.getInputStream(), client.getOutputStream())
+        pipe(remote.getInputStream(), client.getOutputStream(), kind)
         runCatching { client.shutdownOutput() }
         runCatching { upload.join(30000) }
     }
 
-    private fun pipe(input: InputStream, output: OutputStream) {
+    private fun pipe(input: InputStream, output: OutputStream, kind: MixNetKind) {
         val buffer = ByteArray(16384)
         try {
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
+                networks.addBytes(kind, count.toLong())
                 output.write(buffer, 0, count)
                 output.flush()
             }
@@ -389,6 +390,7 @@ internal class MixNetUdpAssociation(
         flow.lastUsed = System.currentTimeMillis()
         runCatching {
             flow.socket.send(DatagramPacket(data, position, length - position, flow.target))
+            networks.addBytes(flow.link.kind, (length - position).toLong())
         }
     }
 
@@ -461,6 +463,7 @@ internal class MixNetUdpAssociation(
                         if (System.currentTimeMillis() - flow.lastUsed > IDLE_MS) break
                         continue
                     }
+                    networks.addBytes(flow.link.kind, packet.length.toLong())
                     val port = clientPort
                     if (port == 0) continue
                     val reply = ByteArray(flow.header.size + packet.length)

@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.lumen.core.vpn.VpnLogBus
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 enum class MixNetKind { WIFI, CELL }
 
@@ -26,6 +27,9 @@ class MixNetNetworks(context: Context) {
 
     // Indexed by MixNetKind.ordinal: open connections and UDP flows per network.
     private val active = arrayOf(AtomicInteger(), AtomicInteger())
+    // Connections opened since start, and bytes relayed, per network (same indexing).
+    private val total = arrayOf(AtomicInteger(), AtomicInteger())
+    private val bytes = arrayOf(AtomicLong(), AtomicLong())
     private val turn = AtomicInteger()
     private val callbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
 
@@ -116,9 +120,23 @@ class MixNetNetworks(context: Context) {
 
     fun onOpen(kind: MixNetKind) {
         active[kind.ordinal].incrementAndGet()
+        total[kind.ordinal].incrementAndGet()
     }
 
     fun onClose(kind: MixNetKind) {
         active[kind.ordinal].decrementAndGet()
     }
+
+    /** Bytes relayed through [kind] (both directions) since MixNet started. */
+    fun addBytes(kind: MixNetKind, count: Long) {
+        bytes[kind.ordinal].addAndGet(count)
+    }
+
+    fun byteCount(kind: MixNetKind): Long = bytes[kind.ordinal].get()
+
+    /** Connections (TCP) and UDP flows open right now on [kind]. */
+    fun activeCount(kind: MixNetKind): Int = active[kind.ordinal].get()
+
+    /** Connections and UDP flows opened on [kind] since MixNet started. */
+    fun totalCount(kind: MixNetKind): Int = total[kind.ordinal].get()
 }

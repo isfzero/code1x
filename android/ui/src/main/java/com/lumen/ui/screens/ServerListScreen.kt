@@ -179,6 +179,7 @@ fun ServerListScreen(
     mixNetNode: NodeUiModel? = null,
     mixNetWifi: Boolean = false,
     mixNetSim: Boolean = false,
+    mixNetPanel: MixNetPanelUi = MixNetPanelUi(),
     onToggleMixNet: () -> Unit = {},
     onPingGroup: (String?) -> Unit = {},
     onCreateGroup: (String) -> Unit = {},
@@ -308,6 +309,8 @@ fun ServerListScreen(
     }
 
     val activeSub = subscriptionForServerFilter(selectedFilter, subscriptions)
+    var netPanelOpen by remember { mutableStateOf(false) }
+    if (netPanelOpen) MixNetNetworksDialog(mixNetPanel) { netPanelOpen = false }
 
     Column(
         modifier = modifier
@@ -339,7 +342,8 @@ fun ServerListScreen(
                         enabled = mixNetEnabled,
                         wifi = mixNetWifi,
                         sim = mixNetSim,
-                        onClick = onToggleMixNet
+                        onClick = onToggleMixNet,
+                        onLongClick = { netPanelOpen = true }
                     )
                 }
             }

@@ -43,6 +43,20 @@ object MixNetRuntime {
         networks = null
     }
 
+    /** Counters of one network, as the status panel shows them. */
+    data class KindStats(val bytes: Long, val active: Int, val total: Int)
+
+    /** Counters for Wi-Fi and mobile data. All zero while MixNet is not running. */
+    data class Stats(val wifi: KindStats, val cell: KindStats)
+
+    private val idle = KindStats(0L, 0, 0)
+
+    fun stats(): Stats {
+        val nm = networks ?: return Stats(idle, idle)
+        fun of(kind: MixNetKind) = KindStats(nm.byteCount(kind), nm.activeCount(kind), nm.totalCount(kind))
+        return Stats(of(MixNetKind.WIFI), of(MixNetKind.CELL))
+    }
+
     /**
      * The DNS servers from the app's settings. Plain IPs also serve UDP; a known host name is reached
      * over DoH at its address. Other entries (unknown names, URLs) are not usable without a lookup.
