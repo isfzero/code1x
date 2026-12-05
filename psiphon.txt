@@ -1,0 +1,27 @@
+psiphon://auto#Psiphon Auto
+psiphon://AT#AT
+psiphon://AU#AU
+psiphon://BE#BE
+psiphon://CA#CA
+psiphon://CH#CH
+psiphon://CZ#CZ
+psiphon://DE#DE
+psiphon://DK#DK
+psiphon://ES#ES
+psiphon://FI#FI
+psiphon://FR#FR
+psiphon://GB#GB
+psiphon://ID#ID
+psiphon://IE#IE
+psiphon://IN#IN
+psiphon://IT#IT
+psiphon://JP#JP
+psiphon://LT#LT
+psiphon://NL#NL
+psiphon://NO#NO
+psiphon://PL#PL
+psiphon://RO#RO
+psiphon://RS#RS
+psiphon://SE#SE
+psiphon://SG#SG
+psiphon://US#US
