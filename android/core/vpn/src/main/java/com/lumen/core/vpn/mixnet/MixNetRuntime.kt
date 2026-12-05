@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import com.lumen.core.config.mixnet.MixNetDetour
 import com.lumen.core.vpn.VpnLogBus
+import com.lumen.core.vpn.VpnStartIntentFactory
 import java.net.Socket
 
 /**
@@ -19,6 +20,8 @@ object MixNetRuntime {
     @Synchronized
     fun start(context: Context) {
         if (server != null) return
+        val appContext = context.applicationContext
+        MixNetDns.setAppDnsSource { readAppDns(appContext) }
         val nm = MixNetNetworks(context)
         nm.start()
         val socks = MixNetSocks5Server(nm, "127.0.0.1", MixNetDetour.PORT)
@@ -39,6 +42,25 @@ object MixNetRuntime {
         server = null
         networks = null
     }
+
+    /**
+     * The DNS servers from the app's settings. Plain IPs also serve UDP; a known host name is reached
+     * over DoH at its address. Other entries (unknown names, URLs) are not usable without a lookup.
+     */
+    private fun readAppDns(context: Context): MixNetDns.AppDns = runCatching {
+        val prefs = context.getSharedPreferences(VpnStartIntentFactory.PREFS_NAME, Context.MODE_PRIVATE)
+        val entries = { key: String ->
+            prefs.getString(key, null).orEmpty().split(Regex("[\\n,;]+")).map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        val ips = (entries("dns_direct_servers") + entries("dns_proxy_servers"))
+            .filter { entry -> entry.count { it == '.' } == 3 && entry.all { it.isDigit() || it == '.' } }
+            .distinct()
+        val names = (entries("dns_direct_servers") + entries("dns_proxy_servers"))
+            .filter { !it.contains('/') && !it.contains(':') }
+            .mapNotNull { name -> MixNetDns.knownDohAddress(name)?.let { name to it } }
+            .distinct()
+        MixNetDns.AppDns(ips, names)
+    }.getOrDefault(MixNetDns.AppDns(emptyList(), emptyList()))
 
     /** Binds a connected or unconnected socket to a network chosen for it. False when none is usable. */
     fun bindSocket(socket: Socket): Boolean {

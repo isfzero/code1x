@@ -50,6 +50,30 @@ internal object MixNetDns {
     }
 
     /**
+     * The DNS servers the user set in the app: plain IPs (UDP and DoH on the same address) and
+     * host names with a known address for DoH. Read on each query, so a settings change applies at once.
+     */
+    data class AppDns(val udp: List<String>, val doh: List<Pair<String, String>>)
+
+    /** The address a known DoH host name is reached at, or null for any other name. */
+    fun knownDohAddress(host: String): String? = KNOWN_DOH[host.lowercase()]
+
+    @Volatile private var appDnsSource: () -> AppDns = { AppDns(emptyList(), emptyList()) }
+
+    fun setAppDnsSource(source: () -> AppDns) {
+        appDnsSource = source
+    }
+
+    /** Known DoH host names and the address each one is reached at. */
+    private val KNOWN_DOH = mapOf(
+        "cloudflare-dns.com" to "1.1.1.1",
+        "one.one.one.one" to "1.1.1.1",
+        "dns.google" to "8.8.8.8",
+        "dns.quad9.net" to "9.9.9.9",
+        "dns.adguard-dns.com" to "94.140.14.14",
+    )
+
+    /**
      * Answers one query on a worker thread, so the UDP receive loop never waits for a lookup.
      * [onReply] gets the wire-format answer, or SERVFAIL when no resolver gave a usable answer.
      */
@@ -62,17 +86,21 @@ internal object MixNetDns {
 
     private fun resolve(networks: MixNetNetworks, query: ByteArray): ByteArray? {
         val tasks = mutableListOf<Pair<String, () -> ByteArray?>>()
+        val app = runCatching { appDnsSource() }.getOrDefault(AppDns(emptyList(), emptyList()))
+        val ipv6 = networks.available().any { networks.hasIpv6(it) }
         for (link in networks.available()) {
-            for (resolver in UDP_RESOLVERS) {
+            for (resolver in UDP_RESOLVERS + app.udp) {
                 tasks += "UDP $resolver on ${link.kind.name}" to { udp(link, resolver, query) }
             }
-            for ((host, ip) in DOH_RESOLVERS) {
+            for ((host, ip) in DOH_RESOLVERS + app.doh) {
                 tasks += "DoH $host on ${link.kind.name}" to { doh(link, host, ip, query) }
             }
             for (ip in networks.resolversOf(link)) {
                 tasks += "system DNS $ip on ${link.kind.name}" to { udp(link, ip, query) }
             }
         }
+        // Without IPv6 on any network, an AAAA answer only leads to connections that cannot start.
+        val adjust: (ByteArray) -> ByteArray = { if (ipv6) it else withoutAaaa(it) }
         if (tasks.isEmpty()) return null
         val results = LinkedBlockingQueue<Pair<String, ByteArray?>>()
         for ((label, task) in tasks) {
@@ -85,12 +113,14 @@ internal object MixNetDns {
         // because they can answer NXDOMAIN or a filter result for names the public ones resolve.
         var fallback: ByteArray? = null
         var failures = 0
-        repeat(tasks.size) {
+        for (received in 0 until tasks.size) {
             val (label, reply) = results.take()
-            when {
-                reply == null -> failures++
-                label.startsWith("system DNS") -> if (fallback == null) fallback = reply
-                else -> return reply
+            if (reply == null) {
+                failures++
+            } else if (label.startsWith("system DNS")) {
+                if (fallback == null) fallback = adjust(reply)
+            } else {
+                return adjust(reply)
             }
         }
         fallback?.let { return it }
@@ -247,6 +277,35 @@ internal object MixNetDns {
         blocked
     } catch (_: RuntimeException) {
         true
+    }
+
+    /** The same reply with its AAAA answers removed. Anything it cannot read is returned unchanged. */
+    private fun withoutAaaa(reply: ByteArray): ByteArray = try {
+        val questions = u16(reply, 4)
+        val answers = u16(reply, 6)
+        var pos = HEADER_SIZE
+        repeat(questions) { pos = skipName(reply, pos) + 4 }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(reply, 0, pos)
+        var kept = 0
+        repeat(answers) {
+            val start = pos
+            pos = skipName(reply, pos)
+            val type = u16(reply, pos)
+            val end = pos + 10 + u16(reply, pos + 8)
+            if (type != 28) {
+                out.write(reply, start, end - start)
+                kept++
+            }
+            pos = end
+        }
+        out.write(reply, pos, reply.size - pos)
+        val bytes = out.toByteArray()
+        bytes[6] = (kept shr 8).toByte()
+        bytes[7] = kept.toByte()
+        bytes
+    } catch (_: RuntimeException) {
+        reply
     }
 
     private fun u16(bytes: ByteArray, index: Int): Int =

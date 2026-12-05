@@ -83,6 +83,14 @@ class MixNetNetworks(context: Context) {
         cell?.let { MixNetLink(MixNetKind.CELL, it) }
     )
 
+    /** True when [link]'s network has a global IPv6 address. Most mobile and home links here have none. */
+    fun hasIpv6(link: MixNetLink): Boolean = runCatching {
+        cm.getLinkProperties(link.network)?.linkAddresses.orEmpty().any { info ->
+            val address = info.address
+            address is java.net.Inet6Address && !address.isLinkLocalAddress && !address.isLoopbackAddress
+        }
+    }.getOrDefault(false)
+
     /** The IPv4 resolvers that [link]'s network itself announces (the operator's or the router's). */
     fun resolversOf(link: MixNetLink): List<String> = runCatching {
         cm.getLinkProperties(link.network)?.dnsServers.orEmpty()

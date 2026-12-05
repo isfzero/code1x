@@ -88,7 +88,7 @@ object TorSidecar {
                         try {
                             while (!done.isCompleted) {
                                 val next = queue.poll() ?: break
-                                val w = runSlot(context, slot, next, failures)
+                                val w = runCandidate(context, slot, next, failures)
                                 if (w != null) {
                                     // Only the first working slot may win; a late one stops itself.
                                     if (winnerSlot.compareAndSet(-1, slot)) done.complete(w) else stopSlot(context, slot)
@@ -118,12 +118,41 @@ object TorSidecar {
         return winner
     }
 
+    /**
+     * Runs one bridge through MixNet when it is on. If Tor refuses its config because of that
+     * setting, the same bridge is tried once more without MixNet, and Tor's warning is logged.
+     */
+    private suspend fun runCandidate(
+        context: Context,
+        slot: Int,
+        cand: Candidate,
+        failures: ConcurrentLinkedQueue<String>,
+    ): Winner? {
+        val mixed = MixNetRuntime.isRunning
+        val before = failures.size
+        val first = runSlot(context, slot, cand, failures, upstream = mixed)
+        if (first != null || !mixed) return first
+        val reason = failures.toList().drop(before).lastOrNull().orEmpty()
+        if (!reason.contains("Reading config failed")) return null
+        val warning = torWarning(context, slot)
+        VpnLogBus.warning(TAG, "${cand.transport}: Tor refused the MixNet setting ($warning); trying without MixNet")
+        return runSlot(context, slot, cand, failures, upstream = false)
+    }
+
+    /** The first warning or error Tor printed in this slot's run, for the log. */
+    private fun torWarning(context: Context, slot: Int): String = runCatching {
+        File(TorRunnerService.slotDir(context, slot), "stdout.log").readLines()
+            .firstOrNull { it.contains("[warn]") || it.contains("[err]") }
+            ?.substringAfter("] ")?.take(200)
+    }.getOrNull() ?: "no warning in the Tor output"
+
     /** Runs one bridge in [slot]. Returns the winner, or null after stopping the slot. */
     private suspend fun runSlot(
         context: Context,
         slot: Int,
         cand: Candidate,
         failures: ConcurrentLinkedQueue<String>,
+        upstream: Boolean = true,
     ): Winner? {
         val port = torSlotPort(slot)
         val dir = TorRunnerService.slotDir(context, slot).apply { mkdirs() }
@@ -139,7 +168,7 @@ object TorSidecar {
             val cfg = JSONObject()
                 .put("socks", port)
                 // Only when the MixNet server is really listening; otherwise Tor would find no route at all.
-                .put("upstream_socks", if (MixNetRuntime.isRunning) MixNetDetour.PORT else 0)
+                .put("upstream_socks", if (upstream && MixNetRuntime.isRunning) MixNetDetour.PORT else 0)
                 .put("log", log.absolutePath)
                 .put("bridges", JSONArray().put(cand.line))
                 .put("exit_country", cand.exit)
