@@ -263,6 +263,7 @@ internal val BUILT_IN_SUBSCRIPTIONS: List<Pair<String, String>> = listOf(
     "UCX Site" to "https://uciranx.ir/vpn",
     "UCIRANIR" to "https://raw.githubusercontent.com/UCSubLink/UCIRANIR/refs/heads/main/vpn.txt",
     "Zaya UCX" to "https://zaya.io/UCX",
+    "UCTop" to "https://raw.githubusercontent.com/UcMuse/UCTop/refs/heads/main/UCTop.txt",
     "UCX Sub" to "https://raw.githubusercontent.com/UCIRAN-X/sub/refs/heads/main/x.txt",
     // Tor bridges collected by the workflow; one tor:// server per bridge.
     "Tor" to TorBridges.SUBSCRIPTION_URL,
@@ -1553,7 +1554,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             localSocksPort = com.lumen.core.config.mixnet.MixNetDetour.PORT,
             proxyOnly = false,
             dnsMode = s.dnsMode,
-            reconnectOnNetworkChange = s.reconnectOnNetworkChange
+            reconnectOnNetworkChange = s.reconnectOnNetworkChange,
+            lanBypass = s.lanSharingEnabled
         )
         currentCoroutineContext().ensureActive()
         val stored = storedVpnConfigWriteMutex.withLock {
@@ -3438,10 +3440,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Deletes servers whose ping test ran and failed (stored as 0). Never-tested servers (null) are kept. */
     fun removeNoPingServers() {
         viewModelScope.launch(Dispatchers.IO) {
-            val failed = nodeEntities.value.filter { it.pingMs == 0 && !it.favorite }.associate { it.id to 0 }
+            // Failed pings are stored as 0 (negative values are clamped on write); treat any
+            // value <= 0 the same way so the count, the button and the removal agree.
+            val failed = nodeEntities.value
+                .filter { it.pingMs != null && it.pingMs <= 0 && !it.favorite }
+                .associate { it.id to it.pingMs!! }
             if (failed.isEmpty()) return@launch
-            val removed = removeUnhealthyNodesAfterPing(completedPings = failed, thresholdMs = Int.MAX_VALUE)
-            log("Removed $removed server(s) without ping")
+            try {
+                val removed = removeUnhealthyNodesAfterPing(completedPings = failed, thresholdMs = Int.MAX_VALUE)
+                log("Removed $removed server(s) without ping")
+            } catch (e: Exception) {
+                // An unhandled exception in viewModelScope closes the whole app.
+                log("Removing servers without ping failed: ${e.message}")
+            }
         }
     }
 
@@ -3459,7 +3470,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .toList()
         if (candidateIds.isEmpty()) return 0
 
-        val confirmed = nodeDao.getNodesByIds(candidateIds).filter { node ->
+        // SQLite caps host parameters per statement (999 on older Android), so a large
+        // batch of failed nodes must be looked up in chunks or the query throws.
+        val confirmed = candidateIds.chunked(400).flatMap { nodeDao.getNodesByIds(it) }.filter { node ->
             !node.favorite && completedPings[node.id] == node.pingMs &&
                 isPingRemovalCandidate(node.pingMs, thresholdMs)
         }
@@ -4376,7 +4389,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             reconnectOnNetworkChange = s.reconnectOnNetworkChange,
             obfsType = bridge?.first.orEmpty(),
             obfsHost = bridge?.second.orEmpty(),
-            obfsPort = bridge?.third ?: 0
+            obfsPort = bridge?.third ?: 0,
+            lanBypass = s.lanSharingEnabled
         )
         // Writes the config to its own private file; the start intent only carries the
         // path, which is what keeps a 300 member AUTO pool out of the Binder transaction.

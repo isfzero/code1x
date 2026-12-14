@@ -14,6 +14,15 @@
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
+    <!-- Android TV / set-top boxes: without the leanback feature and the LEANBACK_LAUNCHER
+         category below, the launcher shows no icon and the app is only reachable from
+         Settings > Apps. Touchscreen is optional so the app still installs on TV. -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Required on Android 8+ before Lumen may hand its downloaded release APK
          to the system package installer. The user still approves both the source
@@ -154,6 +163,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity-alias>
 
@@ -168,6 +178,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity-alias>
 
@@ -182,6 +193,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity-alias>
 

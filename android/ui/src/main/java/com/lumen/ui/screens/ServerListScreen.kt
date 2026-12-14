@@ -409,7 +409,7 @@ fun ServerListScreen(
                 onReset = { protocol = ""; reachablePref = "0"; countryPref = "0"; maxPingPref = "0" },
                 refreshing = refreshingIds.isNotEmpty(),
                 onRefreshAll = onRefreshAllSubscriptions,
-                noPingCount = nodes.count { it.pingMs == 0 && !it.isFavorite },
+                noPingCount = nodes.count { it.pingMs != null && it.pingMs <= 0 && !it.isFavorite },
                 onRemoveNoPing = onRemoveNoPingServers,
                 trailing = listToolbar,
                 disabledProtocols = disabledProtocols,

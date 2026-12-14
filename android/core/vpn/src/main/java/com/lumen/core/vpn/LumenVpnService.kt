@@ -87,7 +87,8 @@ class LumenVpnService : VpnService() {
         val reconnectOnNetworkChange: Boolean,
         val obfsType: String = "",
         val obfsHost: String = "",
-        val obfsPort: Int = 0
+        val obfsPort: Int = 0,
+        val lanBypass: Boolean = false
     )
 
     private var xraySidecar: ProcessEngine? = null
@@ -159,6 +160,7 @@ class LumenVpnService : VpnService() {
                         mtu = intent.getIntExtra(EXTRA_MTU, DEFAULT_MTU).coerceIn(1280, 9000),
                         localSocksPort = intent.getIntExtra(EXTRA_LOCAL_SOCKS_PORT, LOCAL_SOCKS_PORT).coerceIn(1024, 65535),
                         proxyOnly = intent.getBooleanExtra(EXTRA_PROXY_ONLY, false),
+                        lanBypass = intent.getBooleanExtra(EXTRA_LAN_BYPASS, false),
                         dnsMode = intent.getStringExtra(EXTRA_DNS_MODE) ?: "automatic",
                         splitConfig = SplitTunnelingConfig(
                             splitMode,
@@ -444,7 +446,22 @@ class LumenVpnService : VpnService() {
                 .setMtu(mtu)
                 .addAddress(DEFAULT_IPV4_ADDRESS, DEFAULT_IPV4_PREFIX)
                 .addAddress(DEFAULT_IPV6_ADDRESS, DEFAULT_IPV6_PREFIX)
-                .addRoute("0.0.0.0", 0)
+                // IPv4 default route minus the phone's own LAN subnet, so a device on the same
+                // Wi-Fi (e.g. a screen-mirroring Android box) keeps talking to the phone.
+                .also { b ->
+                    // Only when the "اشتراک LAN" setting is on. Off keeps the full default route.
+                    val manager = getSystemService(ConnectivityManager::class.java)
+                    val lan = if (params.lanBypass && manager != null) LanRoutes.lanPrefixes(manager) else emptyList()
+                    LanRoutes.defaultRouteExcluding(lan).forEach { (address, length) ->
+                        b.addRoute(address, length)
+                    }
+                    // Physical DNS servers inside the bypassed subnet stay in the tunnel, so name
+                    // resolution keeps the same path as before the bypass existed.
+                    LanRoutes.dnsHostRoutes(physicalDnsServers, lan).forEach { b.addRoute(it, 32) }
+                    if (lan.isNotEmpty()) {
+                        VpnLogBus.info("VPN", "LAN bypass: ${lan.size} local subnet(s) kept off the tunnel")
+                    }
+                }
                 .addRoute("::", 0)
                 .setSession(getString(R.string.lumen_service_name))
                 .setBlocking(true)
@@ -1689,6 +1706,7 @@ ${hevAuthLines}misc:
         const val EXTRA_OBFS_TYPE = "extra_obfs_type"
         const val EXTRA_OBFS_HOST = "extra_obfs_host"
         const val EXTRA_OBFS_PORT = "extra_obfs_port"
+        const val EXTRA_LAN_BYPASS = "extra_lan_bypass"
         // Must match SingboxConfigBuilder.OBFS_LOCAL_PORT.
         const val OBFS_LOCAL_PORT = 10871
         const val DEFAULT_IPV4_ADDRESS = "172.19.0.1"

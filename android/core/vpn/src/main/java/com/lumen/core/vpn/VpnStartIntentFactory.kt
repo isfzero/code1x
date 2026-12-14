@@ -32,7 +32,9 @@ data class VpnStartParams(
     val reconnectOnNetworkChange: Boolean = true,
     val obfsType: String = "",
     val obfsHost: String = "",
-    val obfsPort: Int = 0
+    val obfsPort: Int = 0,
+    /** "اشتراک LAN" setting: keep the phone's Wi-Fi/Ethernet subnet off the tunnel. */
+    val lanBypass: Boolean = false
 )
 
 /**
@@ -262,6 +264,7 @@ object VpnStartIntentFactory {
     const val KEY_OBFS_TYPE = "obfs_type"
     const val KEY_OBFS_HOST = "obfs_host"
     const val KEY_OBFS_PORT = "obfs_port"
+    const val KEY_LAN_BYPASS = "lan_bypass"
 
     const val DEFAULT_ENGINE_TYPE = "SINGBOX"
     const val DEFAULT_SPLIT_MODE = "DISABLED"
@@ -330,6 +333,7 @@ object VpnStartIntentFactory {
             .putString(KEY_OBFS_TYPE, params.obfsType)
             .putString(KEY_OBFS_HOST, params.obfsHost)
             .putInt(KEY_OBFS_PORT, params.obfsPort)
+            .putBoolean(KEY_LAN_BYPASS, params.lanBypass)
             .commit()
         return path
     }
@@ -353,7 +357,8 @@ object VpnStartIntentFactory {
             reconnectOnNetworkChange = prefs.getBoolean(KEY_RECONNECT_ON_NETWORK_CHANGE, true),
             obfsType = prefs.getString(KEY_OBFS_TYPE, null).orEmpty(),
             obfsHost = prefs.getString(KEY_OBFS_HOST, null).orEmpty(),
-            obfsPort = prefs.getInt(KEY_OBFS_PORT, 0)
+            obfsPort = prefs.getInt(KEY_OBFS_PORT, 0),
+            lanBypass = prefs.getBoolean(KEY_LAN_BYPASS, false)
         )
     }
 
@@ -374,6 +379,7 @@ object VpnStartIntentFactory {
                 params.localSocksPort.coerceIn(1024, 65535)
             )
             putExtra(LumenVpnService.EXTRA_PROXY_ONLY, params.proxyOnly)
+            putExtra(LumenVpnService.EXTRA_LAN_BYPASS, params.lanBypass)
             putExtra(LumenVpnService.EXTRA_DNS_MODE, params.dnsMode)
             putExtra(
                 LumenVpnService.EXTRA_RECONNECT_ON_NETWORK_CHANGE,
