@@ -3443,8 +3443,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Failed pings are stored as 0 (negative values are clamped on write); treat any
             // value <= 0 the same way so the count, the button and the removal agree.
             val failed = nodeEntities.value
-                .filter { it.pingMs != null && it.pingMs <= 0 && !it.favorite }
-                .associate { it.id to it.pingMs!! }
+                .mapNotNull { node ->
+                    val ping = node.pingMs ?: return@mapNotNull null
+                    if (ping <= 0 && !node.favorite) node.id to ping else null
+                }
+                .toMap()
             if (failed.isEmpty()) return@launch
             try {
                 val removed = removeUnhealthyNodesAfterPing(completedPings = failed, thresholdMs = Int.MAX_VALUE)
