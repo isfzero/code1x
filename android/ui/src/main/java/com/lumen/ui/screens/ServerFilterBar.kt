@@ -103,17 +103,17 @@ internal fun ServerFilterBar(
                 }
             }
         }
-        // Removes only unfavourited servers whose ping test ran and returned no ping (pingMs == 0).
+        // Removes only unfavourited servers whose ping test ran and returned no ping (pingMs <= 0).
         FilledTonalIconButton(onClick = onRemoveNoPing, enabled = noPingCount > 0 && !refreshing,
             modifier = Modifier.size(40.dp)) {
             BadgedBox(badge = { if (noPingCount > 0) Badge { Text(noPingCount.toString()) } }) {
-                Icon(Icons.Default.DeleteSweep, null, Modifier.size(20.dp))
+                ToolLabel("wipe")
             }
         }
         Box {
             FilledTonalIconButton({ filterMenu = true }, Modifier.size(40.dp)) {
                 BadgedBox(badge = { if (count > 0) Badge { Text(count.toString()) } }) {
-                    Icon(Icons.Default.FilterList, s.filtersLabel, Modifier.size(20.dp))
+                    ToolLabel("sort")
                 }
             }
             LumenMenu(filterMenu, { filterMenu = false }) {
@@ -134,8 +134,20 @@ internal fun ServerFilterBar(
         }
         FilledTonalIconButton(onClick = onRefreshAll, enabled = !refreshing, modifier = Modifier.size(40.dp),
             colors = IconButtonDefaults.filledTonalIconButtonColors(contentColor = Color(0xFF2E7D32))) {
-            Icon(Icons.Default.Refresh, s.refreshSubscription, Modifier.size(20.dp))
+            ToolLabel("sync")
         }
         trailing()
     }
+}
+
+/** Text label that replaces a toolbar icon. Bold, fixed to the 40dp button; the button colour applies. */
+@Composable
+internal fun ToolLabel(text: String) {
+    Text(
+        text,
+        fontWeight = FontWeight.Bold,
+        fontSize = 11.sp,
+        maxLines = 1,
+        softWrap = false
+    )
 }

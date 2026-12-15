@@ -372,7 +372,7 @@ fun ServerListScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Add button: opens the add sheet (clipboard, QR, file, subscription).
                 FilledTonalIconButton(onClick = { showAddSheet = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Add, strings.add, Modifier.size(20.dp))
+                    ToolLabel("add")
                 }
                 Box {
                     if (isPinging) {
@@ -382,7 +382,7 @@ fun ServerListScreen(
                     } else {
                         FilledTonalIconButton(onClick = { showPingModeDialog = true },
                             enabled = filteredNodes.isNotEmpty(), modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Default.NetworkPing, strings.ping, Modifier.size(20.dp))
+                            ToolLabel("ping")
                         }
                     }
                     LumenMenu(expanded = showPingModeDialog && !isPinging, onDismissRequest = { showPingModeDialog = false }) {
