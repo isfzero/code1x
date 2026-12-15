@@ -1660,7 +1660,8 @@ fun LumenApp(
                         onToggleMixNet = viewModel::toggleMixNet,
                         onExportLumen = { node -> if (!node.isProtected) lumenExportNode = node },
                         onOpenPsiphonScan = { viewModel.setPsiphonScanOpen(true) },
-                        protonCredentials = protonCredentialsState,
+                        protonUsername = protonCredentialsState.username,
+                        protonPassword = protonCredentialsState.password,
                         onSaveProtonCredentials = viewModel::setProtonCredentials,
                         torControls = { protocol ->
                             if (protocol.equals("tor", ignoreCase = true)) {

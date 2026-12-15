@@ -174,7 +174,8 @@ fun ServerListScreen(
     onRefreshAllSubscriptions: () -> Unit = {},
     onRemoveNoPingServers: () -> Unit = {},
     onOpenPsiphonScan: () -> Unit = {},
-    protonCredentials: com.lumen.core.config.parser.OpenVpnSecrets = com.lumen.core.config.parser.OpenVpnSecrets(),
+    protonUsername: String = "",
+    protonPassword: String = "",
     onSaveProtonCredentials: (String, String) -> Unit = { _, _ -> },
     onToggleFavorite: (NodeUiModel) -> Unit = {},
     onDeleteSubscription: (SubscriptionUiModel) -> Unit,
@@ -319,8 +320,8 @@ fun ServerListScreen(
     if (netPanelOpen) MixNetNetworksDialog(mixNetPanel) { netPanelOpen = false }
     var protonDialogOpen by remember { mutableStateOf(false) }
     if (protonDialogOpen) ProtonCredentialsDialog(
-        username = protonCredentials.username,
-        password = protonCredentials.password,
+        username = protonUsername,
+        password = protonPassword,
         onSave = { user, pass -> onSaveProtonCredentials(user, pass); protonDialogOpen = false },
         onDismiss = { protonDialogOpen = false }
     )
