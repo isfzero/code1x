@@ -7,12 +7,24 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.lumen.core.database.model.NodeEntity
+import com.lumen.core.database.model.NodeListRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NodeDao {
     @Query("SELECT * FROM nodes")
     fun getNodes(): Flow<List<NodeEntity>>
+
+    /** Lightweight projection for the server list: no config blobs except a Tor bridge line. */
+    @Query(
+        "SELECT id, name, protocol, server, port, pingMs, isAutoNode, subscriptionId, favorite, " +
+            "displayProtocol, isProtected, isWarp, membershipKey, " +
+            "CASE WHEN protocol = 'tor' THEN link ELSE '' END AS torLink FROM nodes"
+    )
+    fun getNodeRows(): Flow<List<NodeListRow>>
+
+    @Query("SELECT * FROM nodes WHERE membershipKey = ''")
+    suspend fun getNodesMissingDerived(): List<NodeEntity>
 
     @Query("SELECT * FROM nodes WHERE id = :id")
     fun getNodeById(id: String): Flow<NodeEntity?>
@@ -35,8 +47,19 @@ interface NodeDao {
     @Update
     suspend fun updateNode(node: NodeEntity)
 
-    @Query("UPDATE nodes SET link = :link, outboundJson = :outboundJson WHERE id = :id")
-    suspend fun updateConfiguration(id: String, link: String, outboundJson: String): Int
+    @Query(
+        "UPDATE nodes SET link = :link, outboundJson = :outboundJson, displayProtocol = :displayProtocol, " +
+            "isProtected = :isProtected, isWarp = :isWarp, membershipKey = :membershipKey WHERE id = :id"
+    )
+    suspend fun updateConfiguration(
+        id: String,
+        link: String,
+        outboundJson: String,
+        displayProtocol: String,
+        isProtected: Boolean,
+        isWarp: Boolean,
+        membershipKey: String
+    ): Int
 
     @Query("UPDATE nodes SET pingMs = :pingMs WHERE id = :id")
     suspend fun updatePing(id: String, pingMs: Int?)

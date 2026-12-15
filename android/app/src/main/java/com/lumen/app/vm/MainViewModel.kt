@@ -37,7 +37,9 @@ import com.lumen.core.database.model.NodeEntity
 import com.lumen.core.database.model.NodeGroupMemberEntity
 import com.lumen.core.database.model.ServerGroupEntity
 import com.lumen.core.database.model.SubscriptionEntity
+import com.lumen.core.database.model.NodeListRow
 import com.lumen.core.database.model.groupKey
+import com.lumen.core.database.model.withDerived
 import com.lumen.core.vpn.LumenVpnService
 import com.lumen.core.vpn.ObfsRelay
 import com.lumen.core.vpn.VpnLogBus
@@ -589,7 +591,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             AppDatabase.MIGRATION_1_2,
             AppDatabase.MIGRATION_2_3,
             AppDatabase.MIGRATION_3_4,
-            AppDatabase.MIGRATION_4_5
+            AppDatabase.MIGRATION_4_5,
+            AppDatabase.MIGRATION_5_6,
+            AppDatabase.MIGRATION_6_7
         )
         .build()
     private val nodeDao = db.nodeDao()
@@ -1585,6 +1589,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val uiNodeEntities = nodeEntities.coalesceUiUpdates()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // The server list reads stored, derived columns only (no link/outboundJson blobs).
+    private val uiNodeRows: StateFlow<List<NodeListRow>> = nodeDao.getNodeRows()
+        .coalesceUiUpdates()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // Rows written before schema v7 have no derived values yet. Fill them once.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                db.withTransaction {
+                    nodeDao.getNodesMissingDerived().forEach { nodeDao.updateNode(it.withDerived()) }
+                }
+            }
+        }
+    }
+
     private val countryCachePrefs =
         app.getSharedPreferences("lumen_country_cache", Context.MODE_PRIVATE)
     private val _resolvedCountryCodes = MutableStateFlow(
@@ -1681,7 +1701,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val nodes: StateFlow<List<NodeUiModel>> =
         combine(
-            uiNodeEntities,
+            uiNodeRows,
             _resolvedCountryCodes,
             groupEntities,
             groupMembers,
@@ -1713,22 +1733,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     liveIds.add(e.id)
                     val isTor = e.protocol.equals("tor", ignoreCase = true)
                     val torCountry = if (isTor) {
-                        com.lumen.core.config.tor.TorBridges.decode(e.link)
+                        com.lumen.core.config.tor.TorBridges.decode(e.torLink)
                             ?.let { com.lumen.core.config.tor.TorBridges.fingerprint(it) }
                             ?.let { torBridgeCountries[it] }
                             .orEmpty()
                     } else ""
-                    val resolvedCountry = if (isWarpNode(e) || isTor) {
+                    val resolvedCountry = if (e.isWarp || isTor) {
                         ""
                     } else {
                         resolvedCountryCodes[normalizedEndpointHost(e.server)].orEmpty()
                     }
                     val endpointCountry = endpointCountryConsensus[normalizedEndpointKey(e.server, e.port)].orEmpty()
-                    val fingerprint = 31 * (31 * (31 * e.name.hashCode() + e.server.hashCode()) +
-                        e.protocol.hashCode()) +
-                        (e.outboundJson.hashCode() xor e.link.hashCode() xor
-                            resolvedCountry.hashCode() xor endpointCountry.hashCode() xor
-                            torCountry.hashCode()) + (if (e.favorite) 1 else 0)
+                    val fingerprint = listOf(
+                        e.name, e.server, e.protocol, e.isAutoNode, e.favorite, e.displayProtocol,
+                        e.isProtected, e.isWarp, resolvedCountry, endpointCountry, torCountry
+                    ).hashCode()
                     val cached = nodeUiCache[e.id]
                     val base = if (cached != null && cached.fingerprint == fingerprint) {
                         cached.base
@@ -1753,8 +1772,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             locationNameOrNull(strippedName, safeServer, countryCode) ?: strippedName
                         val safeProtocol = e.protocol.ifBlank { "vless" }
                         val autoFlag = e.isAutoNode || safeProtocol.equals("auto", true)
-                        val extractedProtocol =
-                            extractDisplayProtocol(safeProtocol, e.outboundJson, e.link)
+                        val extractedProtocol = e.displayProtocol.ifBlank { safeProtocol.uppercase(Locale.US) }
                         // WARP selector pools remain urltest nodes internally, but their
                         // public protocol is MASQUE/WARP or AWG/WARP rather than AUTO.
                         val displayProto = if (
@@ -1773,14 +1791,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             isAutoNode = autoFlag,
                             isSelected = false,
                             subscriptionId = e.subscriptionId,
-                            isProtected = e.link.startsWith(ProtectedProfileCodec.PREFIX),
+                            isProtected = e.isProtected,
                             displayProtocol = displayProto,
                             isFavorite = e.favorite
                         ).also { nodeUiCache[e.id] = NodeUiCacheEntry(fingerprint, it) }
                     }
                     val entry = nodeUiCache.getValue(e.id)
                     val previous = entry.presented
-                    val groupId = membership[e.groupKey()]
+                    val groupId = membership[e.membershipKey]
                     val selected = false
                     val auto = e.isAutoNode || e.protocol.equals("auto", true)
                     if (previous != null && previous.port == e.port && previous.pingMs == e.pingMs &&
@@ -2010,6 +2028,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // subscription server silently detaches it from its subscription.
                 val entity = NodeDraftMapper.entityFromDraft(draft)
                     .copy(subscriptionId = existing?.subscriptionId)
+                    .withDerived()
                 if (draft.id != null) nodeDao.updateNode(entity) else nodeDao.insertNode(entity)
                 sessionOpenVpnSecrets.remove(entity.id)
                 log("Saved node ${entity.name}")
@@ -2381,7 +2400,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         // A closed .lumen envelope must never be replaced with plaintext.
                         if (!entity.link.startsWith(ProtectedProfileCodec.PREFIX)) {
                             val stored = com.lumen.core.config.parser.OpenVpnCredentials.persist(parseStoredEntity(entity), secret)
-                            check(nodeDao.updateConfiguration(entity.id, stored.link, LinkParser.toJsonString(stored.outbound)) == 1)
+                            val outboundJson = LinkParser.toJsonString(stored.outbound)
+                            val derived = entity.copy(link = stored.link, outboundJson = outboundJson).withDerived()
+                            check(nodeDao.updateConfiguration(
+                                entity.id, stored.link, outboundJson,
+                                derived.displayProtocol, derived.isProtected, derived.isWarp, derived.membershipKey
+                            ) == 1)
                         }
                     }
                 }
@@ -2395,7 +2419,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun ParsedNode.toEntity(subscriptionId: String?): NodeEntity {
         if (link.startsWith(ProtectedProfileCodec.PREFIX)) return NodeEntity(name = name,
-            protocol = "locked", server = "", port = 0, link = link, subscriptionId = subscriptionId)
+            protocol = "locked", server = "", port = 0, link = link, subscriptionId = subscriptionId).withDerived()
         return NodeEntity(
         name = name.ifBlank { server },
         protocol = scheme,
@@ -2405,7 +2429,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         outboundJson = if (outbound.isNotEmpty()) LinkParser.toJsonString(outbound) else "",
         subscriptionId = subscriptionId,
         isAutoNode = scheme == "auto"
-    )
+    ).withDerived()
     }
 
     // ---------- Subscriptions ----------
@@ -2764,7 +2788,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val favorites = nodeDao.getFavoriteNodesForSubscription(sub.id).associateBy { it.link }
                     nodeDao.deleteUnfavoriteNodesBySubscription(sub.id)
                     nodeDao.insertNodes(result.nodes.map { n ->
-                        favorites[n.link]?.let { n.copy(id = it.id, favorite = true) } ?: n
+                        (favorites[n.link]?.let { n.copy(id = it.id, favorite = true) } ?: n).withDerived()
                     })
                     subscriptionDao.updateSubscription(
                         mergeSubscriptionMetadata(
@@ -4852,98 +4876,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 outbound = emptyMap()
             )
         }
-    }
-
-    private fun extractDisplayProtocol(rawProtocol: String, outboundJson: String?, link: String?): String {
-        val outboundObject = outboundJson?.takeIf { it.isNotBlank() }?.let { json ->
-            runCatching { JSONObject(json) }.getOrNull()
-        }
-        val preferred = outboundObject?.optString("display_protocol").orEmpty().trim()
-        if (preferred.isNotEmpty()) return preferred
-
-        val jsonUpper = outboundJson?.uppercase() ?: ""
-        val linkUpper = link?.uppercase() ?: ""
-        val rootWarp = outboundObject?.optBoolean("warp", false) == true
-        val isAutoPool = rawProtocol.equals("auto", ignoreCase = true)
-
-        val isWarp = rootWarp || rawProtocol.equals("warp", ignoreCase = true) ||
-            (!isAutoPool && (
-                jsonUpper.contains("\"TYPE\":\"WARP\"") ||
-                    jsonUpper.contains("\"TYPE\": \"WARP\"") ||
-                    jsonUpper.contains("\"WARP\":TRUE") ||
-                    jsonUpper.contains("\"WARP\": TRUE") ||
-                    jsonUpper.contains("CLOUDFLARECLIENT.COM") ||
-                    jsonUpper.contains("162.159.192.") ||
-                    jsonUpper.contains("162.159.193.") ||
-                    jsonUpper.contains("162.159.198.") ||
-                    jsonUpper.contains("188.114.") ||
-                    jsonUpper.contains("2606:4700:110:") ||
-                    jsonUpper.contains("2606:4700:D0:") ||
-                    jsonUpper.contains("2606:4700:D1:") ||
-                    linkUpper.startsWith("WARP://") ||
-                    linkUpper.contains("CLOUDFLARECLIENT.COM")
-                ))
-        if (isWarp) {
-            val isMasque = rawProtocol.equals("masque", ignoreCase = true) ||
-                jsonUpper.contains("\"TYPE\":\"MASQUE\"") ||
-                jsonUpper.contains("\"TYPE\": \"MASQUE\"") ||
-                linkUpper.startsWith("MASQUE://")
-            return if (isMasque) "MASQUE/WARP" else "AWG/WARP"
-        }
-
-        val isAwg = rawProtocol.equals("awg", ignoreCase = true) ||
-                rawProtocol.equals("amneziawg", ignoreCase = true) ||
-                jsonUpper.contains("\"AMNEZIA\"") ||
-                jsonUpper.contains("\"JC\"") ||
-                jsonUpper.contains("\"JMIN\"") ||
-                jsonUpper.contains("\"H1\"") ||
-                jsonUpper.contains("\"S1\"") ||
-                linkUpper.contains("AWG://") ||
-                linkUpper.contains("AMNEZIA-WG") ||
-                linkUpper.contains("JC=") ||
-                linkUpper.contains("H1=") ||
-                linkUpper.contains("S1=")
-
-        val proto = when {
-            isAwg -> "AWG"
-            rawProtocol.equals("wireguard", ignoreCase = true) || rawProtocol.equals("wg", ignoreCase = true) -> "WireGuard"
-            rawProtocol.equals("openvpn", ignoreCase = true) -> "OpenVPN"
-            rawProtocol.equals("proton", ignoreCase = true) -> "Proton"
-            rawProtocol.equals("bear", ignoreCase = true) -> "Bear"
-            rawProtocol.equals("hysteria2", ignoreCase = true) || rawProtocol.equals("hy2", ignoreCase = true) -> "Hysteria2"
-            rawProtocol.equals("tuic", ignoreCase = true) -> "TUIC"
-            rawProtocol.equals("shadowsocks", ignoreCase = true) || rawProtocol.equals("ss", ignoreCase = true) -> "Shadowsocks"
-            else -> rawProtocol.trim().uppercase()
-        }
-
-        if (proto == "AWG" || proto == "WireGuard" || proto == "OpenVPN" || proto == "Hysteria2" || proto == "TUIC" || proto == "Shadowsocks") {
-            return proto
-        }
-
-        val security = when {
-            jsonUpper.contains("\"REALITY\"") || linkUpper.contains("SECURITY=REALITY") || linkUpper.contains("PBK=") -> "REALITY"
-            jsonUpper.contains("\"TLS\"") || linkUpper.contains("SECURITY=TLS") -> "TLS"
-            else -> ""
-        }
-
-        val network = when {
-            jsonUpper.contains("\"XHTTP\"") || linkUpper.contains("TYPE=XHTTP") || linkUpper.contains("HEADER=XHTTP") -> "XHTTP"
-            jsonUpper.contains("\"HTTPUPGRADE\"") || linkUpper.contains("TYPE=HTTPUPGRADE") -> "HTTPUpgrade"
-            jsonUpper.contains("\"GRPC\"") || linkUpper.contains("TYPE=GRPC") -> "gRPC"
-            jsonUpper.contains("\"WS\"") || linkUpper.contains("TYPE=WS") -> "WS"
-            jsonUpper.contains("\"H2\"") || linkUpper.contains("TYPE=H2") -> "H2"
-            else -> ""
-        }
-
-        val subType = when {
-            security == "REALITY" -> "REALITY"
-            network.isNotEmpty() && security.isNotEmpty() -> "$security/$network"
-            network.isNotEmpty() -> network
-            security.isNotEmpty() -> security
-            else -> ""
-        }
-
-        return if (subType.isNotEmpty()) "$proto/$subType" else proto
     }
 
     // AWG/WireGuard imports have no human readable name, so the parser generates one from

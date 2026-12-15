@@ -19,7 +19,7 @@ import com.lumen.core.database.model.SubscriptionEntity
         ServerGroupEntity::class,
         NodeGroupMemberEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -75,6 +75,28 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 if (!db.hasColumn("nodes", "favorite")) {
                     db.execSQL("ALTER TABLE `nodes` ADD COLUMN `favorite` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        /**
+         * Derived node columns for the server list. Purely additive with defaults; the
+         * values are filled per row by the app at startup (NodeEntity.withDerived), so the
+         * migration itself needs no config parsing.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!db.hasColumn("nodes", "displayProtocol")) {
+                    db.execSQL("ALTER TABLE `nodes` ADD COLUMN `displayProtocol` TEXT NOT NULL DEFAULT ''")
+                }
+                if (!db.hasColumn("nodes", "isProtected")) {
+                    db.execSQL("ALTER TABLE `nodes` ADD COLUMN `isProtected` INTEGER NOT NULL DEFAULT 0")
+                }
+                if (!db.hasColumn("nodes", "isWarp")) {
+                    db.execSQL("ALTER TABLE `nodes` ADD COLUMN `isWarp` INTEGER NOT NULL DEFAULT 0")
+                }
+                if (!db.hasColumn("nodes", "membershipKey")) {
+                    db.execSQL("ALTER TABLE `nodes` ADD COLUMN `membershipKey` TEXT NOT NULL DEFAULT ''")
                 }
             }
         }

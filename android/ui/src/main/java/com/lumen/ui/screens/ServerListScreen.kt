@@ -285,9 +285,12 @@ fun ServerListScreen(
     val torOn = protocol.equals("tor", ignoreCase = true) || (protocol.isBlank() && "tor" !in disabledProtocols)
     val displayNodes: List<NodeUiModel> = remember(nodes, torRows, torSelectedCountry, torExpandedCode, protocol, disabledProtocols) {
         // With Tor unchecked, its favourite countries still show in the All view.
-        if (!torOn) nodes + torRows.filter { it.favorite }.map { torCountryNode(it, torSelectedCountry, torExpandedCode) }
+        val merged = if (!torOn) nodes + torRows.filter { it.favorite }.map { torCountryNode(it, torSelectedCountry, torExpandedCode) }
         else nodes.filterNot { protocolKey(it) == "tor" } +
             torRows.map { torCountryNode(it, torSelectedCountry, torExpandedCode) }
+        // LazyColumn needs unique keys. A node that reaches the list twice (for example through
+        // two sections during a subscription refresh) must show once, or the app crashes.
+        merged.distinctBy { it.id }
     }
     val query = ServerListQuery(selectedFilter, searchQuery, protocol, onlyReachable, currentSort, maxPing, groupByCountry,
         disabledProtocols, personalSubIds, hiddenSubIds)
