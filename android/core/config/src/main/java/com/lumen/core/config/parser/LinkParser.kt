@@ -251,7 +251,7 @@ object LinkParser {
     }
 
     /** Subscription line such as `udp:JP:<base64 OpenVPN profile>` (protocol, country, payload). */
-    private val OPENVPN_LINE_REGEX = Regex("^(?:((?i)proton):)?(udp|tcp):([A-Za-z]{2}):([A-Za-z0-9+/=_-]+)$")
+    private val OPENVPN_LINE_REGEX = Regex("^(?:((?i)proton|bear):)?(udp|tcp):([A-Za-z]{2}):([A-Za-z0-9+/=_-]+)$")
 
     private fun parseLinksTextInternal(text: String, depth: Int = 0): Pair<List<ParsedNode>, List<String>> {
         if (depth > 16) return Pair(emptyList(), listOf("Subscription nesting exceeds 16 levels"))
@@ -389,11 +389,12 @@ object LinkParser {
                     val country = openVpnLine.groupValues[3].uppercase()
                     val profile = decodeB64(openVpnLine.groupValues[4])
                     val vpn = parseOpenVpnConfig(profile)
-                    if (vendor == "proton") {
-                        // Same OpenVPN profile, its own protocol section. Credentials come from the app's Proton set.
-                        vpn.scheme = "proton"
-                        vpn.name = "Proton $country ${proto.uppercase()} ${vpn.server}"
-                        vpn.description = "Proton $country ${proto.uppercase()}"
+                    if (vendor.isNotEmpty()) {
+                        // Same OpenVPN profile, its own protocol section. Credentials come from that section's Set.
+                        val label = vendor.replaceFirstChar { it.uppercase() }
+                        vpn.scheme = vendor
+                        vpn.name = "$label $country ${proto.uppercase()} ${vpn.server}"
+                        vpn.description = "$label $country ${proto.uppercase()}"
                     } else {
                         vpn.name = "$country ${proto.uppercase()} ${vpn.server}"
                         vpn.description = "$country ${proto.uppercase()}"

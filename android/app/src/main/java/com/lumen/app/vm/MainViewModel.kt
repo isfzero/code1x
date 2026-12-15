@@ -265,6 +265,7 @@ internal val BUILT_IN_SUBSCRIPTIONS: List<Pair<String, String>> = listOf(
     "Zaya UCX" to "https://zaya.io/UCX",
     "UCTop" to "https://raw.githubusercontent.com/UcMuse/UCTop/refs/heads/main/UCTop.txt",
     "Proton" to "https://raw.githubusercontent.com/UcMuse/UCTop/main/Proton.txt",
+    "Bear" to "https://raw.githubusercontent.com/UcMuse/UCTop/main/Bear.txt",
     "UCX Sub" to "https://raw.githubusercontent.com/UCIRAN-X/sub/refs/heads/main/x.txt",
     // Tor bridges collected by the workflow; one tor:// server per bridge.
     "Tor" to TorBridges.SUBSCRIPTION_URL,
@@ -287,9 +288,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    // One username/password for every Proton config, set once from the Proton "Set" dialog.
-    private val _protonCredentials = MutableStateFlow(readProtonCredentials())
-    val protonCredentials: StateFlow<com.lumen.core.config.parser.OpenVpnSecrets> = _protonCredentials.asStateFlow()
+    // One username/password per vendor section (Proton, Bear), set from that section's "Set" dialog.
+    private val _vendorCredentials = MutableStateFlow(VENDOR_SCHEMES.associateWith { readVendorCredentials(it) })
+    val vendorCredentials: StateFlow<Map<String, com.lumen.core.config.parser.OpenVpnSecrets>> = _vendorCredentials.asStateFlow()
 
     // Welcome/onboarding screens are disabled: the app always opens on Servers.
     private val _onboarding = MutableStateFlow(com.lumen.ui.screens.OnboardingUiState(
@@ -3731,7 +3732,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             if (result > 0) break
                         }
-                        if (result > 0 || node.scheme.lowercase() !in setOf("openvpn", "proton") || System.nanoTime() >= warmupDeadline) break
+                        if (result > 0 || node.scheme.lowercase() !in setOf("openvpn", "proton", "bear") || System.nanoTime() >= warmupDeadline) break
                         // OpenVPN's SOCKS listener can precede the remote TLS handshake.
                         // Retry quick "endpoint not ready" failures within the startup budget.
                         delay(250)
@@ -4463,7 +4464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             listOf(node)
         }
         return candidates.any { member ->
-            member.scheme.equals("openvpn", true) || member.scheme.equals("proton", true) ||
+            member.scheme.equals("openvpn", true) || member.scheme.equals("proton", true) || member.scheme.equals("bear", true) ||
                 (member.outbound["type"] as? String)?.let {
                     it.equals("openvpn", true) || it.equals("openvpn-client", true)
                 } == true
@@ -4711,26 +4712,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun readProtonCredentials(): com.lumen.core.config.parser.OpenVpnSecrets = runCatching {
+    private fun readVendorCredentials(vendor: String): com.lumen.core.config.parser.OpenVpnSecrets = runCatching {
         com.lumen.core.config.parser.OpenVpnSecrets(
-            username = prefs.getString(KEY_PROTON_USERNAME, "").orEmpty(),
-            password = prefs.getString(KEY_PROTON_PASSWORD, "").orEmpty()
+            username = prefs.getString("${vendor}_username", "").orEmpty(),
+            password = prefs.getString("${vendor}_password", "").orEmpty()
         )
     }.getOrDefault(com.lumen.core.config.parser.OpenVpnSecrets())
 
-    fun setProtonCredentials(username: String, password: String) {
+    fun setVendorCredentials(vendor: String, username: String, password: String) {
+        if (vendor !in VENDOR_SCHEMES) return
         val value = com.lumen.core.config.parser.OpenVpnSecrets(username = username.trim(), password = password)
         runCatching {
-            prefs.edit().putString(KEY_PROTON_USERNAME, value.username).putString(KEY_PROTON_PASSWORD, value.password).apply()
+            prefs.edit().putString("${vendor}_username", value.username).putString("${vendor}_password", value.password).apply()
         }
-        _protonCredentials.value = value
+        _vendorCredentials.value = _vendorCredentials.value + (vendor to value)
     }
 
     private fun parseEntity(entity: NodeEntity): ParsedNode {
         val parsed = parseStoredEntity(entity)
-        if (parsed.scheme.equals("proton", ignoreCase = true)) {
-            // Proton never asks per config: the saved set is applied to every Proton profile.
-            val creds = _protonCredentials.value
+        val vendor = parsed.scheme.lowercase()
+        if (vendor in VENDOR_SCHEMES) {
+            // Vendor sections never ask per config: the saved set is applied to every profile of that section.
+            val creds = _vendorCredentials.value[vendor] ?: return parsed
             if (creds.username.isEmpty() && creds.password.isEmpty()) return parsed
             return com.lumen.core.config.parser.OpenVpnCredentials.apply(parsed, creds)
         }
@@ -4906,6 +4909,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             rawProtocol.equals("wireguard", ignoreCase = true) || rawProtocol.equals("wg", ignoreCase = true) -> "WireGuard"
             rawProtocol.equals("openvpn", ignoreCase = true) -> "OpenVPN"
             rawProtocol.equals("proton", ignoreCase = true) -> "Proton"
+            rawProtocol.equals("bear", ignoreCase = true) -> "Bear"
             rawProtocol.equals("hysteria2", ignoreCase = true) || rawProtocol.equals("hy2", ignoreCase = true) -> "Hysteria2"
             rawProtocol.equals("tuic", ignoreCase = true) -> "TUIC"
             rawProtocol.equals("shadowsocks", ignoreCase = true) || rawProtocol.equals("ss", ignoreCase = true) -> "Shadowsocks"
@@ -5143,8 +5147,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val PREFS_NAME = "lumen_prefs"
-        const val KEY_PROTON_USERNAME = "proton_username"
-        const val KEY_PROTON_PASSWORD = "proton_password"
+        val VENDOR_SCHEMES = setOf("proton", "bear")
         const val MIXNET_NODE_ID = "mixnet:sim-wifi"
         private const val K_DISABLED_PROTOCOLS = "disabled_protocols"
         private const val K_TOR_COUNTRIES = "tor_bridge_countries"
@@ -5185,7 +5188,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // OpenVPN profiles are commonly UDP and the database protocol does not
             // carry the parsed transport. A real through-core check is valid for both
             // UDP and TCP profiles and proves that the tunnel passes traffic.
-            "openvpn", "ovpn", "proton"
+            "openvpn", "ovpn", "proton", "bear"
         )
     }
 }

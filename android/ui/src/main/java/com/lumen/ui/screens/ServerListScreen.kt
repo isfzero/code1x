@@ -121,6 +121,7 @@ fun serverSortComparator(sort: ServerSort): Comparator<NodeUiModel> = when (sort
 private val PROTOCOL_DISPLAY_ORDER = listOf(
     setOf("awg", "amneziawg", "amnezia"),
     setOf("proton"),
+    setOf("bear"),
     setOf("psiphon"),
     setOf("tor"),
     setOf("sstp"),
@@ -174,9 +175,8 @@ fun ServerListScreen(
     onRefreshAllSubscriptions: () -> Unit = {},
     onRemoveNoPingServers: () -> Unit = {},
     onOpenPsiphonScan: () -> Unit = {},
-    protonUsername: String = "",
-    protonPassword: String = "",
-    onSaveProtonCredentials: (String, String) -> Unit = { _, _ -> },
+    vendorCredentials: Map<String, Pair<String, String>> = emptyMap(),
+    onSaveVendorCredentials: (String, String, String) -> Unit = { _, _, _ -> },
     onToggleFavorite: (NodeUiModel) -> Unit = {},
     onDeleteSubscription: (SubscriptionUiModel) -> Unit,
     onImportFile: () -> Unit = {},
@@ -318,13 +318,17 @@ fun ServerListScreen(
     val activeSub = subscriptionForServerFilter(selectedFilter, subscriptions)
     var netPanelOpen by remember { mutableStateOf(false) }
     if (netPanelOpen) MixNetNetworksDialog(mixNetPanel) { netPanelOpen = false }
-    var protonDialogOpen by remember { mutableStateOf(false) }
-    if (protonDialogOpen) ProtonCredentialsDialog(
-        username = protonUsername,
-        password = protonPassword,
-        onSave = { user, pass -> onSaveProtonCredentials(user, pass); protonDialogOpen = false },
-        onDismiss = { protonDialogOpen = false }
-    )
+    var vendorDialog by remember { mutableStateOf<String?>(null) }
+    vendorDialog?.let { vendor ->
+        val current = vendorCredentials[vendor] ?: ("" to "")
+        VendorCredentialsDialog(
+            vendor = vendor,
+            username = current.first,
+            password = current.second,
+            onSave = { user, pass -> onSaveVendorCredentials(vendor, user, pass); vendorDialog = null },
+            onDismiss = { vendorDialog = null }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -429,7 +433,7 @@ fun ServerListScreen(
                 disabledProtocols = disabledProtocols,
                 onProtocolEnabled = onProtocolEnabledChange,
                 onOpenPsiphonScan = onOpenPsiphonScan,
-                onOpenProtonSet = { protonDialogOpen = true },
+                onOpenVendorSet = { vendor -> vendorDialog = vendor },
                 sortSection = { done ->
                     serverSortOptions(strings).forEach { (sort, label) ->
                         DropdownMenuItem(
@@ -1013,7 +1017,7 @@ private fun ServerListRow(
                                 DropdownMenuItem(text = { Text(strings.selectItem) }, onClick = {
                                     showNodeMenu = false; onLongClick(node)
                                 })
-                                if (!node.isProtected && protocolKey(node) != "proton") DropdownMenuItem(text = { Text(strings.edit) }, onClick = {
+                                if (!node.isProtected && protocolKey(node) !in VENDOR_SECTIONS) DropdownMenuItem(text = { Text(strings.edit) }, onClick = {
                                     showNodeMenu = false; onEditNode(node)
                                 })
                                 DropdownMenuItem(text = { Text(strings.ping) }, onClick = {
@@ -1095,26 +1099,43 @@ private fun LazyListScope.serverRunItems(
 /** Wraps Latin words in LTR isolates so they do not reorder the surrounding Persian text. */
 private fun ltr(text: String) = "\u2066$text\u2069"
 
-private val PROTON_HELP_TEXT =
-    "برای گرفتن یوزرنیم و پسورد وارد سایت ${ltr("protonvpn.com")} بشید (با دکمه‌ی زیر باز می‌شود). " +
-        "اگر اکانت دارید وارد اکانت بشید و اگر ندارید ثبت‌نام کنید. " +
-        "بعد وارد بخش ${ltr("account")} بشید و یوزرنیم و پسورد مخصوص ${ltr("OpenVPN")} را کپی کنید و وارد این بخش کنید."
+private data class VendorInfo(val title: String, val help: String, val url: String, val urlText: String)
 
-/** Single username/password used by every Proton config. Set once here, never asked per config. */
+private val VENDOR_INFO = mapOf(
+    "proton" to VendorInfo(
+        title = "Proton",
+        help = "برای گرفتن یوزرنیم و پسورد وارد سایت ${ltr("protonvpn.com")} بشید (با دکمه‌ی زیر باز می‌شود). " +
+            "اگر اکانت دارید وارد اکانت بشید و اگر ندارید ثبت‌نام کنید. " +
+            "بعد وارد بخش ${ltr("account")} بشید و یوزرنیم و پسورد مخصوص ${ltr("OpenVPN")} را کپی کنید و وارد این بخش کنید.",
+        url = "https://protonvpn.com",
+        urlText = "protonvpn.com"
+    ),
+    "bear" to VendorInfo(
+        title = "Bear",
+        help = "برای گرفتن یوزرنیم و پسورد وارد سایت ${ltr("tunnelbear.com")} بشید (وقتی کلیک کنم آدرس باز بشه) و ثبت‌نام کنید " +
+            "و همان ایمیل و رمز را وارد این بخش کنید.",
+        url = "https://tunnelbear.com",
+        urlText = "tunnelbear.com"
+    )
+)
+
+/** One username/password per vendor section. Set once here, never asked per config. */
 @Composable
-internal fun ProtonCredentialsDialog(
+internal fun VendorCredentialsDialog(
+    vendor: String,
     username: String,
     password: String,
     onSave: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val info = VENDOR_INFO[vendor] ?: return
     var user by remember { mutableStateOf(username) }
     var pass by remember { mutableStateOf(password) }
     var helpOpen by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Proton") },
+        title = { Text(info.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1145,9 +1166,9 @@ internal fun ProtonCredentialsDialog(
     if (helpOpen) AlertDialog(
         onDismissRequest = { helpOpen = false },
         title = { Text("راهنما") },
-        text = { Text(PROTON_HELP_TEXT) },
+        text = { Text(info.help) },
         confirmButton = {
-            TextButton(onClick = { uriHandler.openUri("https://protonvpn.com") }) { Text("protonvpn.com") }
+            TextButton(onClick = { uriHandler.openUri(info.url) }) { Text(info.urlText) }
         },
         dismissButton = { TextButton(onClick = { helpOpen = false }) { Text("بستن") } }
     )

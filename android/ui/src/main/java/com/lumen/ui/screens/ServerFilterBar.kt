@@ -37,7 +37,7 @@ internal fun ServerFilterBar(
     onProtocolEnabled: (String, Boolean) -> Unit = { _, _ -> },
     // Opens the Psiphon scan popup; the button sits in the Psiphon row of the protocol menu.
     onOpenPsiphonScan: (() -> Unit)? = null,
-    onOpenProtonSet: (() -> Unit)? = null,
+    onOpenVendorSet: ((String) -> Unit)? = null,
     // Sort options share the filter menu, so the list needs only one button for both.
     sortSection: @Composable (onDone: () -> Unit) -> Unit = {}
 ) {
@@ -73,6 +73,7 @@ internal fun ServerFilterBar(
                         id == PERSONAL_PROTOCOL -> s.personalConfigs
                         id.equals("locked", true) -> InterfaceText.PROTECTED.inLanguage(s.localeCode)
                         id.equals("proton", true) -> "Proton"
+                        id.equals("bear", true) -> "Bear"
                         else -> id.uppercase()
                     }
                     DropdownMenuItem(
@@ -97,8 +98,8 @@ internal fun ServerFilterBar(
                                         Text(scanText.scanButton, fontSize = 12.sp)
                                     }
                                 }
-                                if (id.equals("proton", ignoreCase = true) && onOpenProtonSet != null) {
-                                    TextButton(onClick = { protocolMenu = false; onOpenProtonSet() },
+                                if (id.lowercase() in VENDOR_SECTIONS && onOpenVendorSet != null) {
+                                    TextButton(onClick = { protocolMenu = false; onOpenVendorSet(id.lowercase()) },
                                         contentPadding = PaddingValues(horizontal = 6.dp)) {
                                         Text("Set", fontSize = 12.sp)
                                     }
@@ -159,3 +160,6 @@ internal fun ToolLabel(text: String) {
         softWrap = false
     )
 }
+
+/** Protocol sections that get a Set button for a shared username/password. */
+internal val VENDOR_SECTIONS = setOf("proton", "bear")
