@@ -1115,7 +1115,7 @@ private val VENDOR_INFO = mapOf(
     ),
     "bear" to VendorInfo(
         title = "Bear",
-        help = "برای گرفتن یوزرنیم و پسورد وارد سایت ${ltr("tunnelbear.com")} بشید (وقتی کلیک کنم آدرس باز بشه) و ثبت‌نام کنید " +
+        help = "برای گرفتن یوزرنیم و پسورد وارد سایت ${ltr("tunnelbear.com")} بشوید (با دکمه زیر باز میشود) و ثبت‌نام کنید " +
             "و همان ایمیل و رمز را وارد این بخش کنید.",
         url = "https://tunnelbear.com",
         urlText = "tunnelbear.com"
