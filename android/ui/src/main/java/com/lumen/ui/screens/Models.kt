@@ -271,7 +271,7 @@ data class SettingsUiState(
     val preferIpv6: Boolean = false,
     val blockQuic: Boolean = false,
     val sniffRouteOnly: Boolean = false,
-    val mtu: Int = 1500,
+    val mtu: Int = 1280,
     val routingFinalOutbound: String = "proxy",
     val directDomains: String = DEFAULT_DIRECT_DOMAINS,
     val directIpCidrs: String = "",

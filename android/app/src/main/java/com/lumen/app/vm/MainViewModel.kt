@@ -850,7 +850,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         preferIpv6 = prefs.getBoolean("prefer_ipv6", false),
         blockQuic = prefs.getBoolean("block_quic", false),
         sniffRouteOnly = prefs.getBoolean("sniff_route_only", false),
-        mtu = prefs.getInt("mtu", 1500),
+        mtu = prefs.getInt("mtu", 1280),
         routingFinalOutbound = prefs.getString("routing_final_outbound", "proxy")?.takeIf { it == "direct" } ?: "proxy",
         directDomains = prefs.getString("routing_direct_domains", null)?.takeIf { it.isNotBlank() } ?: com.lumen.ui.screens.DEFAULT_DIRECT_DOMAINS,
         directIpCidrs = prefs.getString("routing_direct_ip_cidrs", "") ?: "",

@@ -1013,6 +1013,9 @@ private fun ServerListRow(
                                 DropdownMenuItem(text = { Text(strings.selectItem) }, onClick = {
                                     showNodeMenu = false; onLongClick(node)
                                 })
+                                if (!node.isProtected && protocolKey(node) != "proton") DropdownMenuItem(text = { Text(strings.edit) }, onClick = {
+                                    showNodeMenu = false; onEditNode(node)
+                                })
                                 DropdownMenuItem(text = { Text(strings.ping) }, onClick = {
                                     showNodeMenu = false; onPingNode(node)
                                 })
@@ -1089,10 +1092,13 @@ private fun LazyListScope.serverRunItems(
     flush()
 }
 
-private const val PROTON_HELP_TEXT =
-    "برای گرفتن یوزرنیم و پسورد وارد سایت protonvpn.com بشید (با دکمه‌ی زیر باز می‌شود). " +
+/** Wraps Latin words in LTR isolates so they do not reorder the surrounding Persian text. */
+private fun ltr(text: String) = "\u2066$text\u2069"
+
+private val PROTON_HELP_TEXT =
+    "برای گرفتن یوزرنیم و پسورد وارد سایت ${ltr("protonvpn.com")} بشید (با دکمه‌ی زیر باز می‌شود). " +
         "اگر اکانت دارید وارد اکانت بشید و اگر ندارید ثبت‌نام کنید. " +
-        "بعد وارد بخش account بشید و یوزرنیم و پسورد مخصوص OpenVPN را کپی کنید و وارد این بخش کنید."
+        "بعد وارد بخش ${ltr("account")} بشید و یوزرنیم و پسورد مخصوص ${ltr("OpenVPN")} را کپی کنید و وارد این بخش کنید."
 
 /** Single username/password used by every Proton config. Set once here, never asked per config. */
 @Composable

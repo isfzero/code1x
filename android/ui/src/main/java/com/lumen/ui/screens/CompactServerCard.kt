@@ -38,7 +38,9 @@ internal fun CompactServerCard(node: NodeUiModel, checked: Boolean, pinging: Boo
             Box {
                 IconButton(onFavorite, Modifier.size(28.dp)) { Icon(if (node.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, Modifier.size(18.dp), tint = if (node.isFavorite) MaterialTheme.colorScheme.error else ink) }
                 LumenMenu(menu, { menu = false }) {
-                    (listOf(s.selectItem to onLongClick) + (if (node.isProtected) listOf(s.ping to onPing) else listOf(s.ping to onPing,
+                    (listOf(s.selectItem to onLongClick) +
+                        (if (node.isProtected || protocolKey(node) == "proton") emptyList() else listOf(s.edit to onEdit)) +
+                        (if (node.isProtected) listOf(s.ping to onPing) else listOf(s.ping to onPing,
                         s.copyLink to onCopy)) +
                         (if (node.isFavorite) emptyList() else listOf(s.delete to onDelete))).forEach { (label, action) ->
                         DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })

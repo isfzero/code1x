@@ -1713,7 +1713,7 @@ ${hevAuthLines}misc:
         const val DEFAULT_IPV4_PREFIX = 30
         const val DEFAULT_IPV6_ADDRESS = "fdfe:dcba:9876::1"
         const val DEFAULT_IPV6_PREFIX = 126
-        const val DEFAULT_MTU = 1500
+        const val DEFAULT_MTU = 1280
         const val INTERNAL_DNS_ADDRESS = "172.19.0.2"
         val DEFAULT_DNS_SERVERS = listOf("1.1.1.1", "8.8.8.8")
         private val _isRunning = MutableStateFlow(false)
