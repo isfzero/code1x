@@ -37,6 +37,7 @@ internal fun ServerFilterBar(
     onProtocolEnabled: (String, Boolean) -> Unit = { _, _ -> },
     // Opens the Psiphon scan popup; the button sits in the Psiphon row of the protocol menu.
     onOpenPsiphonScan: (() -> Unit)? = null,
+    onOpenProtonSet: (() -> Unit)? = null,
     // Sort options share the filter menu, so the list needs only one button for both.
     sortSection: @Composable (onDone: () -> Unit) -> Unit = {}
 ) {
@@ -71,6 +72,7 @@ internal fun ServerFilterBar(
                     val label = when {
                         id == PERSONAL_PROTOCOL -> s.personalConfigs
                         id.equals("locked", true) -> InterfaceText.PROTECTED.inLanguage(s.localeCode)
+                        id.equals("proton", true) -> "Proton"
                         else -> id.uppercase()
                     }
                     DropdownMenuItem(
@@ -93,6 +95,12 @@ internal fun ServerFilterBar(
                                         Icon(Icons.Default.Search, null, Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(scanText.scanButton, fontSize = 12.sp)
+                                    }
+                                }
+                                if (id.equals("proton", ignoreCase = true) && onOpenProtonSet != null) {
+                                    TextButton(onClick = { protocolMenu = false; onOpenProtonSet() },
+                                        contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                        Text("Set", fontSize = 12.sp)
                                     }
                                 }
                                 Checkbox(checked = id !in disabledProtocols,

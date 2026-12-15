@@ -1650,6 +1650,7 @@ fun LumenApp(
                     val mixNetNodeState by viewModel.mixNetNode.collectAsStateWithLifecycle()
                     val mixNetLinkState by viewModel.mixNetLinks.collectAsStateWithLifecycle()
                     val mixNetPanelState by viewModel.mixNetPanel.collectAsStateWithLifecycle()
+                    val protonCredentialsState by viewModel.protonCredentials.collectAsStateWithLifecycle()
                     ServerListScreen(
                         mixNetEnabled = mixNetOn,
                         mixNetNode = mixNetNodeState,
@@ -1659,6 +1660,8 @@ fun LumenApp(
                         onToggleMixNet = viewModel::toggleMixNet,
                         onExportLumen = { node -> if (!node.isProtected) lumenExportNode = node },
                         onOpenPsiphonScan = { viewModel.setPsiphonScanOpen(true) },
+                        protonCredentials = protonCredentialsState,
+                        onSaveProtonCredentials = viewModel::setProtonCredentials,
                         torControls = { protocol ->
                             if (protocol.equals("tor", ignoreCase = true)) {
                                 TorControlsCard(

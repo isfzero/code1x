@@ -53,7 +53,10 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -117,6 +120,7 @@ fun serverSortComparator(sort: ServerSort): Comparator<NodeUiModel> = when (sort
 /** Display order of protocol groups: Amnezia, then OpenVPN, then SSTP, then everything else. */
 private val PROTOCOL_DISPLAY_ORDER = listOf(
     setOf("awg", "amneziawg", "amnezia"),
+    setOf("proton"),
     setOf("psiphon"),
     setOf("tor"),
     setOf("sstp"),
@@ -170,6 +174,8 @@ fun ServerListScreen(
     onRefreshAllSubscriptions: () -> Unit = {},
     onRemoveNoPingServers: () -> Unit = {},
     onOpenPsiphonScan: () -> Unit = {},
+    protonCredentials: com.lumen.core.config.parser.OpenVpnSecrets = com.lumen.core.config.parser.OpenVpnSecrets(),
+    onSaveProtonCredentials: (String, String) -> Unit = { _, _ -> },
     onToggleFavorite: (NodeUiModel) -> Unit = {},
     onDeleteSubscription: (SubscriptionUiModel) -> Unit,
     onImportFile: () -> Unit = {},
@@ -311,6 +317,13 @@ fun ServerListScreen(
     val activeSub = subscriptionForServerFilter(selectedFilter, subscriptions)
     var netPanelOpen by remember { mutableStateOf(false) }
     if (netPanelOpen) MixNetNetworksDialog(mixNetPanel) { netPanelOpen = false }
+    var protonDialogOpen by remember { mutableStateOf(false) }
+    if (protonDialogOpen) ProtonCredentialsDialog(
+        username = protonCredentials.username,
+        password = protonCredentials.password,
+        onSave = { user, pass -> onSaveProtonCredentials(user, pass); protonDialogOpen = false },
+        onDismiss = { protonDialogOpen = false }
+    )
 
     Column(
         modifier = modifier
@@ -415,6 +428,7 @@ fun ServerListScreen(
                 disabledProtocols = disabledProtocols,
                 onProtocolEnabled = onProtocolEnabledChange,
                 onOpenPsiphonScan = onOpenPsiphonScan,
+                onOpenProtonSet = { protonDialogOpen = true },
                 sortSection = { done ->
                     serverSortOptions(strings).forEach { (sort, label) ->
                         DropdownMenuItem(
@@ -1072,4 +1086,62 @@ private fun LazyListScope.serverRunItems(
         }
     }
     flush()
+}
+
+private const val PROTON_HELP_TEXT =
+    "برای گرفتن یوزرنیم و پسورد وارد سایت protonvpn.com بشید (با دکمه‌ی زیر باز می‌شود). " +
+        "اگر اکانت دارید وارد اکانت بشید و اگر ندارید ثبت‌نام کنید. " +
+        "بعد وارد بخش account بشید و یوزرنیم و پسورد مخصوص OpenVPN را کپی کنید و وارد این بخش کنید."
+
+/** Single username/password used by every Proton config. Set once here, never asked per config. */
+@Composable
+internal fun ProtonCredentialsDialog(
+    username: String,
+    password: String,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var user by remember { mutableStateOf(username) }
+    var pass by remember { mutableStateOf(password) }
+    var helpOpen by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Proton") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = user,
+                    onValueChange = { user = it },
+                    label = { Text("یوزرنیم") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("پسورد") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(user.trim(), pass) }) { Text("ذخیره") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { helpOpen = true }) { Text("راهنما") }
+                TextButton(onClick = onDismiss) { Text("لغو") }
+            }
+        }
+    )
+    if (helpOpen) AlertDialog(
+        onDismissRequest = { helpOpen = false },
+        title = { Text("راهنما") },
+        text = { Text(PROTON_HELP_TEXT) },
+        confirmButton = {
+            TextButton(onClick = { uriHandler.openUri("https://protonvpn.com") }) { Text("protonvpn.com") }
+        },
+        dismissButton = { TextButton(onClick = { helpOpen = false }) { Text("بستن") } }
+    )
 }

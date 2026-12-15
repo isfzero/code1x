@@ -251,7 +251,7 @@ object LinkParser {
     }
 
     /** Subscription line such as `udp:JP:<base64 OpenVPN profile>` (protocol, country, payload). */
-    private val OPENVPN_LINE_REGEX = Regex("^(udp|tcp):([A-Za-z]{2}):([A-Za-z0-9+/=_-]+)$")
+    private val OPENVPN_LINE_REGEX = Regex("^(?:((?i)proton):)?(udp|tcp):([A-Za-z]{2}):([A-Za-z0-9+/=_-]+)$")
 
     private fun parseLinksTextInternal(text: String, depth: Int = 0): Pair<List<ParsedNode>, List<String>> {
         if (depth > 16) return Pair(emptyList(), listOf("Subscription nesting exceeds 16 levels"))
@@ -384,12 +384,20 @@ object LinkParser {
                 }
                 val openVpnLine = OPENVPN_LINE_REGEX.matchEntire(currentLine)
                 if (openVpnLine != null) {
-                    val proto = openVpnLine.groupValues[1].lowercase()
-                    val country = openVpnLine.groupValues[2].uppercase()
-                    val profile = decodeB64(openVpnLine.groupValues[3])
+                    val vendor = openVpnLine.groupValues[1].lowercase()
+                    val proto = openVpnLine.groupValues[2].lowercase()
+                    val country = openVpnLine.groupValues[3].uppercase()
+                    val profile = decodeB64(openVpnLine.groupValues[4])
                     val vpn = parseOpenVpnConfig(profile)
-                    vpn.name = "$country ${proto.uppercase()} ${vpn.server}"
-                    vpn.description = "$country ${proto.uppercase()}"
+                    if (vendor == "proton") {
+                        // Same OpenVPN profile, its own protocol section. Credentials come from the app's Proton set.
+                        vpn.scheme = "proton"
+                        vpn.name = "Proton $country ${proto.uppercase()} ${vpn.server}"
+                        vpn.description = "Proton $country ${proto.uppercase()}"
+                    } else {
+                        vpn.name = "$country ${proto.uppercase()} ${vpn.server}"
+                        vpn.description = "$country ${proto.uppercase()}"
+                    }
                     nodes.add(vpn)
                     continue
                 }

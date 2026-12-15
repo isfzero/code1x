@@ -264,6 +264,7 @@ internal val BUILT_IN_SUBSCRIPTIONS: List<Pair<String, String>> = listOf(
     "UCIRANIR" to "https://raw.githubusercontent.com/UCSubLink/UCIRANIR/refs/heads/main/vpn.txt",
     "Zaya UCX" to "https://zaya.io/UCX",
     "UCTop" to "https://raw.githubusercontent.com/UcMuse/UCTop/refs/heads/main/UCTop.txt",
+    "Proton" to "https://raw.githubusercontent.com/UcMuse/UCTop/main/Proton.txt",
     "UCX Sub" to "https://raw.githubusercontent.com/UCIRAN-X/sub/refs/heads/main/x.txt",
     // Tor bridges collected by the workflow; one tor:// server per bridge.
     "Tor" to TorBridges.SUBSCRIPTION_URL,
@@ -285,6 +286,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val sessionOpenVpnSecrets = java.util.concurrent.ConcurrentHashMap<String, com.lumen.core.config.parser.OpenVpnSecrets>()
 
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    // One username/password for every Proton config, set once from the Proton "Set" dialog.
+    private val _protonCredentials = MutableStateFlow(readProtonCredentials())
+    val protonCredentials: StateFlow<com.lumen.core.config.parser.OpenVpnSecrets> = _protonCredentials.asStateFlow()
 
     // Welcome/onboarding screens are disabled: the app always opens on Servers.
     private val _onboarding = MutableStateFlow(com.lumen.ui.screens.OnboardingUiState(
@@ -3726,7 +3731,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             if (result > 0) break
                         }
-                        if (result > 0 || !node.scheme.equals("openvpn", true) || System.nanoTime() >= warmupDeadline) break
+                        if (result > 0 || node.scheme.lowercase() !in setOf("openvpn", "proton") || System.nanoTime() >= warmupDeadline) break
                         // OpenVPN's SOCKS listener can precede the remote TLS handshake.
                         // Retry quick "endpoint not ready" failures within the startup budget.
                         delay(250)
@@ -4458,7 +4463,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             listOf(node)
         }
         return candidates.any { member ->
-            member.scheme.equals("openvpn", true) ||
+            member.scheme.equals("openvpn", true) || member.scheme.equals("proton", true) ||
                 (member.outbound["type"] as? String)?.let {
                     it.equals("openvpn", true) || it.equals("openvpn-client", true)
                 } == true
@@ -4706,8 +4711,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun readProtonCredentials(): com.lumen.core.config.parser.OpenVpnSecrets = runCatching {
+        com.lumen.core.config.parser.OpenVpnSecrets(
+            username = prefs.getString(KEY_PROTON_USERNAME, "").orEmpty(),
+            password = prefs.getString(KEY_PROTON_PASSWORD, "").orEmpty()
+        )
+    }.getOrDefault(com.lumen.core.config.parser.OpenVpnSecrets())
+
+    fun setProtonCredentials(username: String, password: String) {
+        val value = com.lumen.core.config.parser.OpenVpnSecrets(username = username.trim(), password = password)
+        runCatching {
+            prefs.edit().putString(KEY_PROTON_USERNAME, value.username).putString(KEY_PROTON_PASSWORD, value.password).apply()
+        }
+        _protonCredentials.value = value
+    }
+
     private fun parseEntity(entity: NodeEntity): ParsedNode {
         val parsed = parseStoredEntity(entity)
+        if (parsed.scheme.equals("proton", ignoreCase = true)) {
+            // Proton never asks per config: the saved set is applied to every Proton profile.
+            val creds = _protonCredentials.value
+            if (creds.username.isEmpty() && creds.password.isEmpty()) return parsed
+            return com.lumen.core.config.parser.OpenVpnCredentials.apply(parsed, creds)
+        }
         return sessionOpenVpnSecrets[entity.id]?.takeIf { parsed.scheme == "openvpn" }
             ?.let { com.lumen.core.config.parser.OpenVpnCredentials.apply(parsed, it) } ?: parsed
     }
@@ -4879,6 +4905,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             isAwg -> "AWG"
             rawProtocol.equals("wireguard", ignoreCase = true) || rawProtocol.equals("wg", ignoreCase = true) -> "WireGuard"
             rawProtocol.equals("openvpn", ignoreCase = true) -> "OpenVPN"
+            rawProtocol.equals("proton", ignoreCase = true) -> "Proton"
             rawProtocol.equals("hysteria2", ignoreCase = true) || rawProtocol.equals("hy2", ignoreCase = true) -> "Hysteria2"
             rawProtocol.equals("tuic", ignoreCase = true) -> "TUIC"
             rawProtocol.equals("shadowsocks", ignoreCase = true) || rawProtocol.equals("ss", ignoreCase = true) -> "Shadowsocks"
@@ -5116,6 +5143,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val PREFS_NAME = "lumen_prefs"
+        const val KEY_PROTON_USERNAME = "proton_username"
+        const val KEY_PROTON_PASSWORD = "proton_password"
         const val MIXNET_NODE_ID = "mixnet:sim-wifi"
         private const val K_DISABLED_PROTOCOLS = "disabled_protocols"
         private const val K_TOR_COUNTRIES = "tor_bridge_countries"
@@ -5156,7 +5185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // OpenVPN profiles are commonly UDP and the database protocol does not
             // carry the parsed transport. A real through-core check is valid for both
             // UDP and TCP profiles and proves that the tunnel passes traffic.
-            "openvpn", "ovpn"
+            "openvpn", "ovpn", "proton"
         )
     }
 }
