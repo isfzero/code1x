@@ -1642,6 +1642,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // virtual location represented by the profile.
         viewModelScope.launch(Dispatchers.IO) {
             var previousConfigFingerprint: List<NodeConfigFingerprint>? = null
+            // Starts after the first server list has been drawn; it is only a background refresh.
+            delay(3_000)
             uiNodeEntities.collectLatest { entities ->
                 val previous = previousConfigFingerprint
                 val changed = previous == null || previous.size != entities.size ||
@@ -1703,6 +1705,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private val nodeUiCache = java.util.concurrent.ConcurrentHashMap<String, NodeUiCacheEntry>()
+
+    // Server presentation saved between launches. A cold start reuses it for every server whose
+    // inputs are unchanged, instead of recomputing names and countries for thousands of servers.
+    private val nodeUiCacheFile = java.io.File(app.noBackupFilesDir, "node-ui-cache.json")
+    private val nodeUiCacheMutex = Mutex()
+    private val nodeUiCacheVersion = 1
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = StartupTrace.time("node UI cache read") { readNodeUiCache(nodeUiCacheFile) }
+            loaded.forEach { (id, entry) -> nodeUiCache.putIfAbsent(id, entry) }
+        }
+    }
+
+    private fun readNodeUiCache(file: java.io.File): Map<String, NodeUiCacheEntry> = runCatching {
+        if (!file.exists()) return@runCatching emptyMap<String, NodeUiCacheEntry>()
+        val root = JSONObject(file.readText())
+        if (root.optInt("version") != nodeUiCacheVersion ||
+            root.optInt("app") != BuildConfig.VERSION_CODE
+        ) return@runCatching emptyMap<String, NodeUiCacheEntry>()
+        val items = root.getJSONArray("items")
+        val result = HashMap<String, NodeUiCacheEntry>(items.length() * 2)
+        for (i in 0 until items.length()) {
+            val o = items.getJSONObject(i)
+            val id = o.getString("id")
+            result[id] = NodeUiCacheEntry(
+                fingerprint = o.getInt("fingerprint"),
+                base = NodeUiModel(
+                    id = id,
+                    name = o.getString("name"),
+                    protocol = o.getString("protocol"),
+                    server = o.getString("server"),
+                    port = o.getInt("port"),
+                    countryCode = o.getString("countryCode"),
+                    isAutoNode = o.getBoolean("isAutoNode"),
+                    subscriptionId = if (o.isNull("subscriptionId")) null else o.getString("subscriptionId"),
+                    isProtected = o.getBoolean("isProtected"),
+                    isFavorite = o.getBoolean("isFavorite"),
+                    displayProtocol = o.getString("displayProtocol")
+                )
+            )
+        }
+        result
+    }.getOrDefault(emptyMap())
+
+    private fun writeNodeUiCache(file: java.io.File, entries: List<NodeUiCacheEntry>) {
+        runCatching {
+            val items = org.json.JSONArray()
+            entries.forEach { entry ->
+                val b = entry.base
+                items.put(
+                    org.json.JSONObject()
+                        .put("id", b.id)
+                        .put("fingerprint", entry.fingerprint)
+                        .put("name", b.name)
+                        .put("protocol", b.protocol)
+                        .put("server", b.server)
+                        .put("port", b.port)
+                        .put("countryCode", b.countryCode)
+                        .put("isAutoNode", b.isAutoNode)
+                        .put("subscriptionId", b.subscriptionId ?: org.json.JSONObject.NULL)
+                        .put("isProtected", b.isProtected)
+                        .put("isFavorite", b.isFavorite)
+                        .put("displayProtocol", b.displayProtocol)
+                )
+            }
+            val root = org.json.JSONObject()
+                .put("version", nodeUiCacheVersion)
+                .put("app", BuildConfig.VERSION_CODE)
+                .put("items", items)
+            // Write beside the target and rename, so an interrupted write never leaves a torn file.
+            val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        }
+    }
     private val nodeNameCountryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     // ---------- Custom server groups ----------
@@ -1743,6 +1824,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val endpointCountryConsensus = endpointCountryVotes.mapValues { (_, codes) ->
                 CountryFlagHelper.consensusCountry(codes)
             }.filterValues { it.isNotEmpty() }
+            var computedNow = 0
             val mapped = list.mapNotNull { e ->
                 runCatching {
                     liveIds.add(e.id)
@@ -1809,7 +1891,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             isProtected = e.isProtected,
                             displayProtocol = displayProto,
                             isFavorite = e.favorite
-                        ).also { nodeUiCache[e.id] = NodeUiCacheEntry(fingerprint, it) }
+                        ).also {
+                            nodeUiCache[e.id] = NodeUiCacheEntry(fingerprint, it)
+                            computedNow++
+                        }
                     }
                     val entry = nodeUiCache.getValue(e.id)
                     val previous = entry.presented
@@ -1830,6 +1915,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             nodeUiCache.keys.retainAll(liveIds)
+            if (computedNow > 0) {
+                val snapshot = nodeUiCache.values.toList()
+                viewModelScope.launch(Dispatchers.IO) {
+                    nodeUiCacheMutex.withLock { writeNodeUiCache(nodeUiCacheFile, snapshot) }
+                }
+            }
             nodeNameCountryCache.keys.retainAll(list.mapTo(HashSet()) { it.name })
             StartupTrace.elapsed("map ${list.size} node rows", mapStarted)
             // Ordering is a UI concern: the screens sort with the shared, persisted choice.

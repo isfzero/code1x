@@ -82,8 +82,11 @@ object StartupTrace {
         if (Build.VERSION.SDK_INT >= 28) {
             builder.penaltyListener(writer) { violation ->
                 if (violations++ < MAX_MAIN_THREAD_VIOLATIONS) {
-                    val where = violation.stackTrace.firstOrNull { it.className.startsWith("com.lumen") }
-                    mark("MAIN THREAD ${violation.javaClass.simpleName} at ${where ?: "?"}")
+                    val where = violation.stackTrace
+                        .filter { it.className.startsWith("com.lumen") }
+                        .take(3)
+                        .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+                    mark("MAIN THREAD ${violation.javaClass.simpleName} at ${where.ifEmpty { "?" }}")
                 }
             }
         } else {
