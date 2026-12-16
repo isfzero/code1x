@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.lumen.core.vpn.StartupTrace.mark("MainActivity.onCreate")
         val startupPrefs = getSharedPreferences(MainViewModel.PREFS_NAME, Context.MODE_PRIVATE)
         val startupSettings = SettingsUiState(
             themePreset = runCatching { ThemePreset.valueOf(startupPrefs.getString("theme_preset", "DARK")!!) }.getOrDefault(ThemePreset.DARK),
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
         }
 
         handleIntent(intent)
+        com.lumen.core.vpn.StartupTrace.mark("MainActivity: setContent")
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val isDark = when (settings.themeMode) {
@@ -135,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        window.decorView.post { com.lumen.core.vpn.StartupTrace.mark("first decor layout pass") }
         lifecycleScope.launch {
             viewModel.onboarding.collectLatest { state ->
                 if (!state.visible) {

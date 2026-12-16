@@ -125,7 +125,8 @@ object CrashRecorder {
         val log = VpnLogBus.exportText(EXPORT_LOG_ENTRIES)
         // Tor goes last: the export keeps the end of the text, and the Tor section is the part that is needed.
         // The version header is kept outside the truncation so every export says which build produced it.
-        val header = "=== App ===\nVersion: ${appVersionLabel(app)}\n\n"
+        val header = "=== App ===\nVersion: ${appVersionLabel(app)}\n\n" +
+            "=== Startup ===\n" + StartupTrace.read(app) + "\n\n"
         val body = (records + "\n\n=== Log ===\n" + log + "\n\n" + torDiagnostics(app))
             .takeLast(EXPORT_CHARS - header.length)
         return header + body

@@ -39,6 +39,8 @@ import com.lumen.core.database.model.ServerGroupEntity
 import com.lumen.core.database.model.SubscriptionEntity
 import com.lumen.core.database.model.NodeListRow
 import com.lumen.core.database.model.groupKey
+import com.lumen.core.vpn.StartupTrace
+import com.lumen.core.vpn.traceEmissions
 import com.lumen.core.database.model.withDerived
 import com.lumen.core.vpn.LumenVpnService
 import com.lumen.core.vpn.ObfsRelay
@@ -288,6 +290,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val sessionOpenVpnSecrets = java.util.concurrent.ConcurrentHashMap<String, com.lumen.core.config.parser.OpenVpnSecrets>()
 
+    private val traceConstructed: Unit = StartupTrace.mark("MainViewModel constructor")
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     // One username/password per vendor section (Proton, Bear), set from that section's "Set" dialog.
@@ -608,6 +611,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: log bus and widget start")
         // The service inits the log bus for itself, but a widget or tile start is the
         // only path that creates it: without this the app process persists nothing
         // until the first connection.
@@ -789,7 +793,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Settings ----------
-    private val _settings = MutableStateFlow(loadSettings())
+    private val _settings = MutableStateFlow(StartupTrace.time("loadSettings") { loadSettings() })
     val settings: StateFlow<SettingsUiState> = _settings
 
     private fun normalizedPingType(raw: String?): String = when (raw?.trim()?.lowercase()) {
@@ -1510,6 +1514,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.lumen.ui.screens.MixNetPanelUi())
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: MixNet watcher")
         // The watcher holds mobile and Wi-Fi requests, so it runs only while the mode is on.
         if (_mixNetEnabled.value) mixNetWatcher.start()
     }
@@ -1584,6 +1589,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val nodeEntities: StateFlow<List<NodeEntity>> = nodeDao.getNodes()
+        .traceEmissions("full node rows") { it.size }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val uiNodeEntities = nodeEntities.coalesceUiUpdates()
@@ -1591,15 +1597,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // The server list reads stored, derived columns only (no link/outboundJson blobs).
     private val uiNodeRows: StateFlow<List<NodeListRow>> = nodeDao.getNodeRows()
+        .traceEmissions("list rows") { it.size }
         .coalesceUiUpdates()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: derived backfill")
         // Rows written before schema v7 have no derived values yet. Fill them once.
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 db.withTransaction {
-                    nodeDao.getNodesMissingDerived().forEach { nodeDao.updateNode(it.withDerived()) }
+                    val missing = nodeDao.getNodesMissingDerived()
+                    StartupTrace.time("derived backfill of ${missing.size} rows") {
+                        missing.forEach { nodeDao.updateNode(it.withDerived()) }
+                    }
                 }
             }
         }
@@ -1624,6 +1635,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: GeoIP country lookup")
         // Desktop Lumen resolves otherwise anonymous WireGuard endpoints through
         // GeoIP. Android does the same asynchronously and caches the result; WARP
         // is deliberately excluded because its endpoint location is not the
@@ -1695,8 +1707,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Custom server groups ----------
     private val groupEntities: StateFlow<List<ServerGroupEntity>> = serverGroupDao.getGroups()
+        .traceEmissions("custom groups") { it.size }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val groupMembers: StateFlow<List<NodeGroupMemberEntity>> = serverGroupDao.getMembers()
+        .traceEmissions("group members") { it.size }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val nodes: StateFlow<List<NodeUiModel>> =
@@ -1707,6 +1721,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             groupMembers,
             _torBridgeCountries
         ) { list, resolvedCountryCodes, customGroups, members, torBridgeCountries ->
+            val mapStarted = System.nanoTime()
             val liveIds = HashSet<String>(list.size * 2)
             // Membership is keyed on the node's stable key, not its row id, so it
             // survives the delete/re-insert a subscription refresh does. Rows pointing
@@ -1816,6 +1831,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             nodeUiCache.keys.retainAll(liveIds)
             nodeNameCountryCache.keys.retainAll(list.mapTo(HashSet()) { it.name })
+            StartupTrace.elapsed("map ${list.size} node rows", mapStarted)
             // Ordering is a UI concern: the screens sort with the shared, persisted choice.
             mapped
         }.flowOn(Dispatchers.Default)
@@ -1823,6 +1839,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // Selection must not re-run endpoint voting, parsing or group membership.
                 mapped.map { node -> if (node.id == selectedId) node.copy(isSelected = true) else node }
             }
+            .traceEmissions("nodes for the list") { it.size }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val activeNode: StateFlow<NodeUiModel?> = nodes
@@ -2434,6 +2451,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Subscriptions ----------
     private val subEntities: StateFlow<List<SubscriptionEntity>> = subscriptionDao.getSubscriptions()
+        .traceEmissions("subscriptions") { it.size }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val _subscriptionPremium = MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
     // The usage figures live in _subscriptionUsage: they are the raw
@@ -2532,7 +2550,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val subscriptionRetryAfter = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // Declared here (not in the top init block) so every field the loop touches exists.
-    init { startSubscriptionAutoUpdate() }
+    init {
+        StartupTrace.mark("init: subscription auto-update")
+        startSubscriptionAutoUpdate()
+    }
 
     /** Built-in subscriptions that were removed from the app; any stored copy is deleted. */
     private val removedBuiltInSubscriptionUrls = setOf(
@@ -2576,6 +2597,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: fresh-install subscriptions")
         // A fresh install starts with the built-in subscriptions already loaded.
         viewModelScope.launch(Dispatchers.IO) {
             if (addMissingBuiltInSubscriptions() > 0) refreshAllSubscriptions()
@@ -2585,6 +2607,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var lastEmptyServersRefreshAt = 0L
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: auto refresh when no servers")
         // Whenever the app has no servers, refresh the subscriptions so configs appear on their own.
         // The cooldown stops a failing network from re-running the refresh in a loop.
         viewModelScope.launch(Dispatchers.IO) {
@@ -4083,6 +4106,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val subscriptionSummaries: kotlinx.coroutines.flow.SharedFlow<SubscriptionUpdateSummary> = _subscriptionSummaries
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: VPN state observer")
         // The tunnel can already be up when the app is opened; that first emission is
         // the current state, not a transition, so it must not fire "connected".
         var sawFirstConnectionState = false
@@ -5036,6 +5060,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        com.lumen.core.vpn.StartupTrace.mark("init: profile policy enforcer")
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
             val changes = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)

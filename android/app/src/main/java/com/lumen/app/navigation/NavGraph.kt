@@ -1553,6 +1553,12 @@ fun LumenApp(
 
 
                     val nodes by viewModel.nodes.collectAsStateWithLifecycle()
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        com.lumen.core.vpn.StartupTrace.mark("servers screen composed (nodes=${nodes.size})")
+                    }
+                    androidx.compose.runtime.LaunchedEffect(nodes.isNotEmpty()) {
+                        if (nodes.isNotEmpty()) com.lumen.core.vpn.StartupTrace.mark("servers screen shows ${nodes.size} nodes")
+                    }
 
 
 
