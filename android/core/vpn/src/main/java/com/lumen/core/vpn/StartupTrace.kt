@@ -56,7 +56,8 @@ object StartupTrace {
     }
 
     /** Runs [block] and records how long it took. */
-    fun <T> time(event: String, block: () -> T): T {
+    /** Inline so that suspend calls can be made inside [block]. */
+    inline fun <T> time(event: String, block: () -> T): T {
         val started = System.nanoTime()
         try {
             return block()
