@@ -1598,7 +1598,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // The server list reads stored, derived columns only (no link/outboundJson blobs).
     private val uiNodeRows: StateFlow<List<NodeListRow>> = nodeDao.getNodeRows()
         .traceEmissions("list rows") { it.size }
-        .coalesceUiUpdates()
+        .coalesceUiUpdates(intervalMillis = 500L)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -1750,6 +1750,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         result
     }.getOrDefault(emptyMap())
 
+    private fun readNameCountryCache(file: java.io.File): Map<String, String> = runCatching {
+        if (!file.exists()) return@runCatching emptyMap<String, String>()
+        val root = JSONObject(file.readText())
+        if (root.optInt("version") != nodeUiCacheVersion ||
+            root.optInt("app") != BuildConfig.VERSION_CODE
+        ) return@runCatching emptyMap<String, String>()
+        val names = root.getJSONObject("names")
+        val result = HashMap<String, String>(names.length() * 2)
+        val keys = names.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            result[key] = names.getString(key)
+        }
+        result
+    }.getOrDefault(emptyMap())
+
+    private fun writeNameCountryCache(file: java.io.File, names: Map<String, String>) {
+        runCatching {
+            val obj = org.json.JSONObject()
+            names.forEach { (key, value) -> obj.put(key, value) }
+            val root = org.json.JSONObject()
+                .put("version", nodeUiCacheVersion)
+                .put("app", BuildConfig.VERSION_CODE)
+                .put("names", obj)
+            val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        }
+    }
+
     private fun writeNodeUiCache(file: java.io.File, entries: List<NodeUiCacheEntry>) {
         runCatching {
             val items = org.json.JSONArray()
@@ -1785,6 +1818,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private val nodeNameCountryCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val nameCountryFile = java.io.File(app.noBackupFilesDir, "name-country-cache.json")
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val names = StartupTrace.time("name country cache read") { readNameCountryCache(nameCountryFile) }
+            names.forEach { (name, country) -> nodeNameCountryCache.putIfAbsent(name, country) }
+        }
+    }
 
     // ---------- Custom server groups ----------
     private val groupEntities: StateFlow<List<ServerGroupEntity>> = serverGroupDao.getGroups()
@@ -1804,6 +1845,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ) { list, resolvedCountryCodes, customGroups, members, torBridgeCountries ->
             val mapStarted = System.nanoTime()
             val liveIds = HashSet<String>(list.size * 2)
+            var newNameCountries = 0
             // Membership is keyed on the node's stable key, not its row id, so it
             // survives the delete/re-insert a subscription refresh does. Rows pointing
             // at a group that no longer exists are ignored rather than hiding a server.
@@ -1814,6 +1856,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val endpointCountryVotes = HashMap<String, MutableList<String>>()
             list.forEach { entity ->
                 val explicitCountry = nodeNameCountryCache.computeIfAbsent(entity.name) {
+                    newNameCountries++
                     CountryFlagHelper.detectCountryFromName(it)
                 }
                 if (explicitCountry.isNotEmpty() && entity.server.isNotBlank() && entity.port > 0) {
@@ -1922,6 +1965,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             nodeNameCountryCache.keys.retainAll(list.mapTo(HashSet()) { it.name })
+            if (newNameCountries > 0) {
+                val snapshot = nodeNameCountryCache.toMap()
+                viewModelScope.launch(Dispatchers.IO) {
+                    nodeUiCacheMutex.withLock { writeNameCountryCache(nameCountryFile, snapshot) }
+                }
+            }
             StartupTrace.elapsed("map ${list.size} node rows", mapStarted)
             // Ordering is a UI concern: the screens sort with the shared, persisted choice.
             mapped

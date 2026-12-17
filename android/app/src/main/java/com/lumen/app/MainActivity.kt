@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.lumen.core.vpn.StartupTrace.mark("MainActivity.onCreate")
+        lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            com.lumen.core.vpn.StartupTrace.mark("activity lifecycle: ${event.name}")
+        })
         val startupPrefs = getSharedPreferences(MainViewModel.PREFS_NAME, Context.MODE_PRIVATE)
         val startupSettings = SettingsUiState(
             themePreset = runCatching { ThemePreset.valueOf(startupPrefs.getString("theme_preset", "DARK")!!) }.getOrDefault(ThemePreset.DARK),
@@ -102,6 +105,21 @@ class MainActivity : ComponentActivity() {
         com.lumen.core.vpn.StartupTrace.mark("MainActivity: setContent")
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val traceConfiguration = androidx.compose.ui.platform.LocalConfiguration.current
+            androidx.compose.runtime.LaunchedEffect(
+                traceConfiguration.uiMode, traceConfiguration.fontScale,
+                traceConfiguration.screenWidthDp, traceConfiguration.locales.toLanguageTags()
+            ) {
+                com.lumen.core.vpn.StartupTrace.mark(
+                    "configuration: uiMode=${traceConfiguration.uiMode} fontScale=${traceConfiguration.fontScale} " +
+                        "width=${traceConfiguration.screenWidthDp} locales=${traceConfiguration.locales.toLanguageTags()}"
+                )
+            }
+            androidx.compose.runtime.LaunchedEffect(settings) {
+                com.lumen.core.vpn.StartupTrace.mark(
+                    "settings changed: theme=${settings.themePreset} mode=${settings.themeMode} language=${settings.language}"
+                )
+            }
             val isDark = when (settings.themeMode) {
                 com.lumen.ui.screens.ThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
                 com.lumen.ui.screens.ThemeMode.LIGHT -> false
@@ -140,6 +158,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.post { com.lumen.core.vpn.StartupTrace.mark("first decor layout pass") }
         lifecycleScope.launch {
             viewModel.onboarding.collectLatest { state ->
+                com.lumen.core.vpn.StartupTrace.mark("onboarding state: visible=${state.visible}")
                 if (!state.visible) {
                     delay(350)
                     requestFirstRunPermissions()
