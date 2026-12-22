@@ -270,6 +270,7 @@ internal val BUILT_IN_SUBSCRIPTIONS: List<Pair<String, String>> = listOf(
     "UCTop" to "https://raw.githubusercontent.com/UcMuse/UCTop/refs/heads/main/UCTop.txt",
     "Proton" to "https://raw.githubusercontent.com/UcMuse/UCTop/main/Proton.txt",
     "Bear" to "https://raw.githubusercontent.com/UcMuse/UCTop/main/Bear.txt",
+    "Zoog" to "https://raw.githubusercontent.com/UcMuse/UCTop/refs/heads/main/Zoog.txt",
     "UCX Sub" to "https://raw.githubusercontent.com/UCIRAN-X/sub/refs/heads/main/x.txt",
     // Tor bridges collected by the workflow; one tor:// server per bridge.
     "Tor" to TorBridges.SUBSCRIPTION_URL,
@@ -3919,7 +3920,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             if (result > 0) break
                         }
-                        if (result > 0 || node.scheme.lowercase() !in setOf("openvpn", "proton", "bear") || System.nanoTime() >= warmupDeadline) break
+                        if (result > 0 || node.scheme.lowercase() !in setOf("openvpn", "proton", "bear", "zoog") || System.nanoTime() >= warmupDeadline) break
                         // OpenVPN's SOCKS listener can precede the remote TLS handshake.
                         // Retry quick "endpoint not ready" failures within the startup budget.
                         delay(250)
@@ -4652,7 +4653,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             listOf(node)
         }
         return candidates.any { member ->
-            member.scheme.equals("openvpn", true) || member.scheme.equals("proton", true) || member.scheme.equals("bear", true) ||
+            member.scheme.equals("openvpn", true) || member.scheme.equals("proton", true) || member.scheme.equals("bear", true) || member.scheme.equals("zoog", true) ||
                 (member.outbound["type"] as? String)?.let {
                     it.equals("openvpn", true) || it.equals("openvpn-client", true)
                 } == true
@@ -5244,7 +5245,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val PREFS_NAME = "lumen_prefs"
-        val VENDOR_SCHEMES = setOf("proton", "bear")
+        val VENDOR_SCHEMES = setOf("proton", "bear", "zoog")
         const val MIXNET_NODE_ID = "mixnet:sim-wifi"
         private const val K_DISABLED_PROTOCOLS = "disabled_protocols"
         private const val K_TOR_COUNTRIES = "tor_bridge_countries"
@@ -5285,7 +5286,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // OpenVPN profiles are commonly UDP and the database protocol does not
             // carry the parsed transport. A real through-core check is valid for both
             // UDP and TCP profiles and proves that the tunnel passes traffic.
-            "openvpn", "ovpn", "proton", "bear"
+            "openvpn", "ovpn", "proton", "bear", "zoog"
         )
     }
 }

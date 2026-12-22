@@ -251,7 +251,7 @@ object LinkParser {
     }
 
     /** Subscription line such as `udp:JP:<base64 OpenVPN profile>` (protocol, country, payload). */
-    private val OPENVPN_LINE_REGEX = Regex("^(?:((?i)proton|bear):)?(udp|tcp):([A-Za-z]{2}):([A-Za-z0-9+/=_-]+)$")
+    private val OPENVPN_LINE_REGEX = Regex("^(?:((?i)proton|bear|zoog):)?(udp|tcp):([A-Za-z]{2}):([A-Za-z0-9+/=_-]+)$")
 
     private fun parseLinksTextInternal(text: String, depth: Int = 0): Pair<List<ParsedNode>, List<String>> {
         if (depth > 16) return Pair(emptyList(), listOf("Subscription nesting exceeds 16 levels"))

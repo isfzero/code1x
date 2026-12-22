@@ -80,6 +80,7 @@ fun deriveDisplayProtocol(rawProtocol: String, outboundJson: String?, link: Stri
         rawProtocol.equals("openvpn", ignoreCase = true) -> "OpenVPN"
         rawProtocol.equals("proton", ignoreCase = true) -> "Proton"
         rawProtocol.equals("bear", ignoreCase = true) -> "Bear"
+        rawProtocol.equals("zoog", ignoreCase = true) -> "Zoog"
         rawProtocol.equals("hysteria2", ignoreCase = true) || rawProtocol.equals("hy2", ignoreCase = true) -> "Hysteria2"
         rawProtocol.equals("tuic", ignoreCase = true) -> "TUIC"
         rawProtocol.equals("shadowsocks", ignoreCase = true) || rawProtocol.equals("ss", ignoreCase = true) -> "Shadowsocks"

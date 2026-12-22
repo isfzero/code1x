@@ -122,14 +122,13 @@ private val PROTOCOL_DISPLAY_ORDER = listOf(
     setOf("awg", "amneziawg", "amnezia"),
     setOf("proton"),
     setOf("bear"),
+    setOf("zoog"),
     setOf("psiphon"),
     setOf("tor"),
     setOf("sstp"),
     setOf("openconnect"),
     setOf("openvpn"),
-    setOf("shadowsocks", "ss"),
-    setOf("vless"),
-    setOf("hysteria2", "hysteria", "hy2"),
+    setOf(XRAY_SECTION),
 )
 
 internal fun protocolRank(key: String): Int =
@@ -1119,6 +1118,12 @@ private val VENDOR_INFO = mapOf(
             "و همان ایمیل و رمز را وارد این بخش کنید.",
         url = "https://tunnelbear.com",
         urlText = "tunnelbear.com"
+    ),
+    "zoog" to VendorInfo(
+        title = "Zoog",
+        help = "برای گرفتن یوزرنیم و پسورد OpenVPN، در سایت سرویس Zoog ثبت‌نام کنید و یوزرنیم و پسورد را وارد این بخش کنید.",
+        url = "",
+        urlText = ""
     )
 )
 
@@ -1171,7 +1176,7 @@ internal fun VendorCredentialsDialog(
         title = { Text("راهنما") },
         text = { Text(info.help) },
         confirmButton = {
-            TextButton(onClick = { uriHandler.openUri(info.url) }) { Text(info.urlText) }
+            if (info.url.isNotBlank()) TextButton(onClick = { uriHandler.openUri(info.url) }) { Text(info.urlText) }
         },
         dismissButton = { TextButton(onClick = { helpOpen = false }) { Text("بستن") } }
     )

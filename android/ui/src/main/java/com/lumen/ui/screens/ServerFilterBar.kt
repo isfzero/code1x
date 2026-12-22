@@ -74,6 +74,8 @@ internal fun ServerFilterBar(
                         id.equals("locked", true) -> InterfaceText.PROTECTED.inLanguage(s.localeCode)
                         id.equals("proton", true) -> "Proton"
                         id.equals("bear", true) -> "Bear"
+                        id.equals("zoog", true) -> "Zoog"
+                        id == XRAY_SECTION -> "Xray"
                         else -> id.uppercase()
                     }
                     DropdownMenuItem(
@@ -162,4 +164,4 @@ internal fun ToolLabel(text: String) {
 }
 
 /** Protocol sections that get a Set button for a shared username/password. */
-internal val VENDOR_SECTIONS = setOf("proton", "bear")
+internal val VENDOR_SECTIONS = setOf("proton", "bear", "zoog")

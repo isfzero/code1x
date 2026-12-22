@@ -37,7 +37,7 @@ object MixNetDetour {
      */
     private val SINGLE_CONNECTION_SCHEMES = setOf(
         "awg", "amneziawg", "amnezia-wg", "wireguard", "wg", "warp",
-        "openvpn", "ovpn", "openvpn-client", "proton", "bear",
+        "openvpn", "ovpn", "openvpn-client", "proton", "bear", "zoog",
         "tor", "psiphon", "sstp", "openconnect", "ocserv",
     )
 

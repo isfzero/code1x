@@ -7,6 +7,20 @@ import kotlinx.coroutines.withContext
 /** Pseudo protocol key of the personal section: manual configs and configs of user-added subscriptions. */
 internal const val PERSONAL_PROTOCOL = "personal"
 
+/** Section that groups the Xray protocols of built-in (non-personal) servers. */
+internal const val XRAY_SECTION = "xray"
+
+private val XRAY_PROTOCOL_KEYS = setOf("vless", "vmess", "trojan", "shadowsocks", "ss", "hysteria2", "hy2", "hysteria")
+
+/**
+ * Protocol section of a server. Built-in servers of Xray protocols share the Xray section; personal
+ * configs keep their own protocol key, so the personal section is unchanged.
+ */
+internal fun sectionKeyOf(node: NodeUiModel, personalSubIds: Set<String>): String {
+    val key = protocolKey(node)
+    return if (key in XRAY_PROTOCOL_KEYS && !isPersonalNode(node, personalSubIds)) XRAY_SECTION else key
+}
+
 /** Preference: comma-separated ids of personal subscriptions hidden from the list. */
 internal const val PERSONAL_HIDDEN_SUBS_PREF = "personal_hidden_subs"
 
@@ -38,7 +52,7 @@ internal fun isPersonalNode(node: NodeUiModel, personalSubIds: Set<String>): Boo
 internal fun inProtocolView(node: NodeUiModel, protocol: String, personalSubIds: Set<String>): Boolean = when {
     protocol.isBlank() -> true
     protocol == PERSONAL_PROTOCOL -> isPersonalNode(node, personalSubIds)
-    else -> !isPersonalNode(node, personalSubIds) && protocolKey(node) == protocol
+    else -> !isPersonalNode(node, personalSubIds) && sectionKeyOf(node, personalSubIds) == protocol
 }
 
 /**
@@ -55,7 +69,7 @@ internal fun passesToggles(node: NodeUiModel, protocol: String, disabled: Set<St
         !subHidden && !personalOff
     }
     // Inside a protocol section the checkboxes do not apply; the All view honours them.
-    else -> protocol.isNotBlank() || protocolKey(node) !in disabled
+    else -> protocol.isNotBlank() || sectionKeyOf(node, personalSubIds) !in disabled
 }
 
 /** CPU work lives off Main. Cancelling the producer prevents an older query publishing later. */
@@ -89,7 +103,7 @@ internal fun prepareServerList(nodes: List<NodeUiModel>, query: ServerListQuery)
             personal++
         } else {
             // Personal configs never add their protocol to the protocol menu; they have their own entry.
-            protocolKey(node).takeIf { it.isNotBlank() }?.let(protocols::add)
+            sectionKeyOf(node, query.personalSubIds).takeIf { it.isNotBlank() }?.let(protocols::add)
         }
     }
     val search = query.text
@@ -104,14 +118,14 @@ internal fun prepareServerList(nodes: List<NodeUiModel>, query: ServerListQuery)
     }
     // Country detection can parse names/endpoints. Resolve it once per node, never per comparison.
     val withinGroup = if (query.sort == ServerSort.PROTOCOL) {
-        val keys = candidates.associate { it.id to protocolKey(it) }
+        val keys = candidates.associate { it.id to sectionKeyOf(it, query.personalSubIds) }
         compareBy<NodeUiModel> { protocolRank(keys[it.id].orEmpty()) }
             .thenBy { keys[it.id] }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
     } else if (query.sort == ServerSort.PING) {
         serverSortComparator(ServerSort.PING)
     } else {
         // Name and country orders keep the protocol groups in their fixed display order.
-        compareBy<NodeUiModel> { protocolRank(protocolKey(it)) }
+        compareBy<NodeUiModel> { protocolRank(sectionKeyOf(it, query.personalSubIds)) }
             .then(serverSortComparator(if (query.sort == ServerSort.COUNTRY) ServerSort.NAME else query.sort))
     }
     val comparator = if (query.sort == ServerSort.COUNTRY || query.groupByCountry) {
