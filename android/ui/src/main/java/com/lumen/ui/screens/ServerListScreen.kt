@@ -1121,9 +1121,9 @@ private val VENDOR_INFO = mapOf(
     ),
     "zoog" to VendorInfo(
         title = "Zoog",
-        help = "برای گرفتن یوزرنیم و پسورد OpenVPN، در سایت سرویس Zoog ثبت‌نام کنید و یوزرنیم و پسورد را وارد این بخش کنید.",
-        url = "",
-        urlText = ""
+        help = "برای گرفتن یوزرنیم و پسورد وارد سایت zoogvpn.com بشوید (با دکمه زیر باز میشود) و ثبت‌نام کنید و همان ایمیل و رمز را وارد این بخش کنید",
+        url = "https://zoogvpn.com",
+        urlText = "zoogvpn.com"
     )
 )
 
